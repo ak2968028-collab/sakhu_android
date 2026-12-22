@@ -1,0 +1,206 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.sakhuwood.sakhu_wood"
+4    android:versionCode="2"
+5    android:versionName="2.0.0" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="24"
+9        android:targetSdkVersion="35" />
+10
+11    <uses-permission android:name="android.permission.INTERNET" />
+11-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:4:5-67
+11-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:4:22-64
+12
+13    <queries>
+13-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:37:5-52:15
+14        <package android:name="com.whatsapp" />
+14-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:38:9-48
+14-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:38:18-45
+15        <package android:name="com.whatsapp.w4b" />
+15-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:39:9-52
+15-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:39:18-49
+16
+17        <intent>
+17-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:40:9-43:18
+18            <action android:name="android.intent.action.VIEW" />
+18-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:41:13-65
+18-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:41:21-62
+19
+20            <data android:scheme="https" />
+20-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:42:13-44
+20-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:42:19-41
+21        </intent>
+22        <intent>
+22-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:44:9-47:18
+23            <action android:name="android.intent.action.DIAL" />
+23-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:45:13-65
+23-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:45:21-62
+24
+25            <data android:scheme="tel" />
+25-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:42:13-44
+25-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:42:19-41
+26        </intent>
+27        <intent>
+27-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:48:9-51:18
+28            <action android:name="android.intent.action.SEND" />
+28-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:49:13-65
+28-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:49:21-62
+29
+30            <data android:mimeType="application/pdf" />
+30-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:42:13-44
+30-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:50:19-53
+31        </intent>
+32    </queries>
+33
+34    <permission
+34-->[androidx.core:core:1.18.0] /home/anas/.gradle/caches/9.1.0/transforms/a47bca5666990485dffbdb3b59d5f3c7/transformed/core-1.18.0/AndroidManifest.xml:22:5-24:47
+35        android:name="com.sakhuwood.sakhu_wood.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+35-->[androidx.core:core:1.18.0] /home/anas/.gradle/caches/9.1.0/transforms/a47bca5666990485dffbdb3b59d5f3c7/transformed/core-1.18.0/AndroidManifest.xml:23:9-81
+36        android:protectionLevel="signature" />
+36-->[androidx.core:core:1.18.0] /home/anas/.gradle/caches/9.1.0/transforms/a47bca5666990485dffbdb3b59d5f3c7/transformed/core-1.18.0/AndroidManifest.xml:24:9-44
+37
+38    <uses-permission android:name="com.sakhuwood.sakhu_wood.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
+38-->[androidx.core:core:1.18.0] /home/anas/.gradle/caches/9.1.0/transforms/a47bca5666990485dffbdb3b59d5f3c7/transformed/core-1.18.0/AndroidManifest.xml:26:5-97
+38-->[androidx.core:core:1.18.0] /home/anas/.gradle/caches/9.1.0/transforms/a47bca5666990485dffbdb3b59d5f3c7/transformed/core-1.18.0/AndroidManifest.xml:26:22-94
+39
+40    <application
+40-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:6:5-35:19
+41        android:allowBackup="true"
+41-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:7:9-35
+42        android:appComponentFactory="androidx.core.app.CoreComponentFactory"
+42-->[androidx.core:core:1.18.0] /home/anas/.gradle/caches/9.1.0/transforms/a47bca5666990485dffbdb3b59d5f3c7/transformed/core-1.18.0/AndroidManifest.xml:28:18-86
+43        android:debuggable="true"
+44        android:extractNativeLibs="false"
+45        android:icon="@mipmap/ic_launcher"
+45-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:8:9-43
+46        android:label="@string/app_name"
+46-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:9:9-41
+47        android:roundIcon="@mipmap/ic_launcher"
+47-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:10:9-48
+48        android:supportsRtl="true"
+48-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:11:9-35
+49        android:theme="@style/Theme.SakhuWood" >
+49-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:12:9-47
+50        <activity
+50-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:14:9-24:20
+51            android:name="com.sakhuwood.app.MainActivity"
+51-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:15:13-41
+52            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode"
+52-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:19:13-122
+53            android:exported="true"
+53-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:16:13-36
+54            android:screenOrientation="portrait"
+54-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:17:13-49
+55            android:windowSoftInputMode="adjustResize" >
+55-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:18:13-55
+56            <intent-filter>
+56-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:20:13-23:29
+57                <action android:name="android.intent.action.MAIN" />
+57-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:21:17-69
+57-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:21:25-66
+58
+59                <category android:name="android.intent.category.LAUNCHER" />
+59-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:22:17-77
+59-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:22:27-74
+60            </intent-filter>
+61        </activity>
+62
+63        <provider
+64            android:name="androidx.core.content.FileProvider"
+64-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:27:13-62
+65            android:authorities="com.sakhuwood.sakhu_wood.fileprovider"
+65-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:28:13-64
+66            android:exported="false"
+66-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:29:13-37
+67            android:grantUriPermissions="true" >
+67-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:30:13-47
+68            <meta-data
+68-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:31:13-33:54
+69                android:name="android.support.FILE_PROVIDER_PATHS"
+69-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:32:17-67
+70                android:resource="@xml/file_paths" />
+70-->/home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:33:17-51
+71        </provider>
+72
+73        <uses-library
+73-->[androidx.window:window:1.5.0] /home/anas/.gradle/caches/9.1.0/transforms/68395e5eedaa3fd5e959908a9ffc8e40/transformed/window-1.5.0/AndroidManifest.xml:23:9-25:40
+74            android:name="androidx.window.extensions"
+74-->[androidx.window:window:1.5.0] /home/anas/.gradle/caches/9.1.0/transforms/68395e5eedaa3fd5e959908a9ffc8e40/transformed/window-1.5.0/AndroidManifest.xml:24:13-54
+75            android:required="false" />
+75-->[androidx.window:window:1.5.0] /home/anas/.gradle/caches/9.1.0/transforms/68395e5eedaa3fd5e959908a9ffc8e40/transformed/window-1.5.0/AndroidManifest.xml:25:13-37
+76        <uses-library
+76-->[androidx.window:window:1.5.0] /home/anas/.gradle/caches/9.1.0/transforms/68395e5eedaa3fd5e959908a9ffc8e40/transformed/window-1.5.0/AndroidManifest.xml:26:9-28:40
+77            android:name="androidx.window.sidecar"
+77-->[androidx.window:window:1.5.0] /home/anas/.gradle/caches/9.1.0/transforms/68395e5eedaa3fd5e959908a9ffc8e40/transformed/window-1.5.0/AndroidManifest.xml:27:13-51
+78            android:required="false" />
+78-->[androidx.window:window:1.5.0] /home/anas/.gradle/caches/9.1.0/transforms/68395e5eedaa3fd5e959908a9ffc8e40/transformed/window-1.5.0/AndroidManifest.xml:28:13-37
+79
+80        <provider
+80-->[androidx.emoji2:emoji2:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/e0dcf287a5cc31bb462a4fe706b46955/transformed/emoji2-1.4.0/AndroidManifest.xml:24:9-32:20
+81            android:name="androidx.startup.InitializationProvider"
+81-->[androidx.emoji2:emoji2:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/e0dcf287a5cc31bb462a4fe706b46955/transformed/emoji2-1.4.0/AndroidManifest.xml:25:13-67
+82            android:authorities="com.sakhuwood.sakhu_wood.androidx-startup"
+82-->[androidx.emoji2:emoji2:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/e0dcf287a5cc31bb462a4fe706b46955/transformed/emoji2-1.4.0/AndroidManifest.xml:26:13-68
+83            android:exported="false" >
+83-->[androidx.emoji2:emoji2:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/e0dcf287a5cc31bb462a4fe706b46955/transformed/emoji2-1.4.0/AndroidManifest.xml:27:13-37
+84            <meta-data
+84-->[androidx.emoji2:emoji2:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/e0dcf287a5cc31bb462a4fe706b46955/transformed/emoji2-1.4.0/AndroidManifest.xml:29:13-31:52
+85                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+85-->[androidx.emoji2:emoji2:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/e0dcf287a5cc31bb462a4fe706b46955/transformed/emoji2-1.4.0/AndroidManifest.xml:30:17-75
+86                android:value="androidx.startup" />
+86-->[androidx.emoji2:emoji2:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/e0dcf287a5cc31bb462a4fe706b46955/transformed/emoji2-1.4.0/AndroidManifest.xml:31:17-49
+87            <meta-data
+87-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/anas/.gradle/caches/9.1.0/transforms/0bd05937762fe7eb6cfd7291127cd7ab/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:29:13-31:52
+88                android:name="androidx.lifecycle.ProcessLifecycleInitializer"
+88-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/anas/.gradle/caches/9.1.0/transforms/0bd05937762fe7eb6cfd7291127cd7ab/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:30:17-78
+89                android:value="androidx.startup" />
+89-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/anas/.gradle/caches/9.1.0/transforms/0bd05937762fe7eb6cfd7291127cd7ab/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:31:17-49
+90            <meta-data
+90-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:29:13-31:52
+91                android:name="androidx.profileinstaller.ProfileInstallerInitializer"
+91-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:30:17-85
+92                android:value="androidx.startup" />
+92-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:31:17-49
+93        </provider>
+94
+95        <receiver
+95-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:34:9-52:20
+96            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+96-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:35:13-76
+97            android:directBootAware="false"
+97-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:36:13-44
+98            android:enabled="true"
+98-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:37:13-35
+99            android:exported="true"
+99-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:38:13-36
+100            android:permission="android.permission.DUMP" >
+100-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:39:13-57
+101            <intent-filter>
+101-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:40:13-42:29
+102                <action android:name="androidx.profileinstaller.action.INSTALL_PROFILE" />
+102-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:17-91
+102-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:25-88
+103            </intent-filter>
+104            <intent-filter>
+104-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:43:13-45:29
+105                <action android:name="androidx.profileinstaller.action.SKIP_FILE" />
+105-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:17-85
+105-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:25-82
+106            </intent-filter>
+107            <intent-filter>
+107-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:46:13-48:29
+108                <action android:name="androidx.profileinstaller.action.SAVE_PROFILE" />
+108-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:17-88
+108-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:25-85
+109            </intent-filter>
+110            <intent-filter>
+110-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:49:13-51:29
+111                <action android:name="androidx.profileinstaller.action.BENCHMARK_OPERATION" />
+111-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:17-95
+111-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/44d5757e82f1ae060eb3eebee8d2a30c/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:25-92
+112            </intent-filter>
+113        </receiver>
+114    </application>
+115
+116</manifest>

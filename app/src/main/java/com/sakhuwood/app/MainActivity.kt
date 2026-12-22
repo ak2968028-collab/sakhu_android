@@ -1,0 +1,310 @@
+package com.sakhuwood.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sakhuwood.app.cad.formatRate
+import com.sakhuwood.app.data.ShopInfo
+import com.sakhuwood.app.model.AppScreen
+import com.sakhuwood.app.state.AppViewModel
+import com.sakhuwood.app.ui.screens.DrawScreen
+import com.sakhuwood.app.ui.screens.HomeScreen
+import com.sakhuwood.app.ui.screens.MapScreen
+import com.sakhuwood.app.ui.screens.PhotosScreen
+import com.sakhuwood.app.ui.screens.QuotationScreen
+import com.sakhuwood.app.ui.screens.SingleWoodCalcSheet
+import com.sakhuwood.app.ui.theme.AppColors
+import com.sakhuwood.app.ui.theme.SakhuWoodTheme
+
+class MainActivity : ComponentActivity() {
+    private val vm: AppViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            SakhuWoodTheme {
+                SakhuApp(vm)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SakhuApp(vm: AppViewModel) {
+    val state by vm.state.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showHomeSingleCalc by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.toastMessage) {
+        val msg = state.toastMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        vm.clearToast()
+    }
+
+    // Hardware back returns to Home from any inner screen
+    BackHandler(enabled = state.screen != AppScreen.HOME) {
+        vm.navigate(AppScreen.HOME)
+    }
+
+    val isFullPageDraw = state.screen == AppScreen.DRAW
+    val itemCount = state.combinedItems.size
+
+    Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AppColors.Bg)
+            .safeDrawingPadding(),
+        containerColor = AppColors.Bg,
+        snackbarHost = {
+            SnackbarHost(snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = AppColors.WoodDark,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(12.dp),
+                )
+            }
+        },
+        topBar = {
+            if (!isFullPageDraw) {
+                Surface(color = AppColors.Bg, modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        Brush.linearGradient(listOf(AppColors.WoodDark, AppColors.WoodLight))
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    "SW",
+                                    color = Color.White,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.8.sp,
+                                )
+                            }
+                            Spacer(Modifier.width(9.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = ShopInfo.NAME,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = AppColors.Ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "Desi Sakhu • Real-Scale CAD & Quotation",
+                                    fontSize = 10.sp,
+                                    color = AppColors.Muted,
+                                    maxLines = 1,
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Surface(
+                                color = AppColors.WoodDark,
+                                shape = RoundedCornerShape(99.dp),
+                            ) {
+                                Text(
+                                    text = "₹${formatRate(state.ratePerCft)}/cft",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = AppColors.Peach,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = AppColors.Border, thickness = 1.dp)
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            if (!isFullPageDraw) {
+                Surface(color = Color.White, shadowElevation = 4.dp) {
+                    Column {
+                        HorizontalDivider(color = AppColors.Border, thickness = 0.8.dp)
+                        NavigationBar(
+                            containerColor = Color.White,
+                            tonalElevation = 0.dp,
+                            modifier = Modifier.height(62.dp),
+                        ) {
+                            val navColors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = AppColors.Accent,
+                                selectedTextColor = AppColors.Accent,
+                                indicatorColor = AppColors.Warm,
+                                unselectedIconColor = AppColors.Muted,
+                                unselectedTextColor = AppColors.WoodDark,
+                            )
+                            NavigationBarItem(
+                                selected = state.screen == AppScreen.HOME,
+                                onClick = { vm.navigate(AppScreen.HOME) },
+                                icon = { Icon(if (state.screen == AppScreen.HOME) Icons.Filled.Home else Icons.Outlined.Home, "Home") },
+                                label = { Text("Home", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) },
+                                colors = navColors,
+                            )
+                            NavigationBarItem(
+                                selected = false,
+                                onClick = { vm.navigate(AppScreen.DRAW) },
+                                icon = { Icon(Icons.Outlined.Edit, "Draw") },
+                                label = { Text("CAD", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) },
+                                colors = navColors,
+                            )
+                            NavigationBarItem(
+                                selected = state.screen == AppScreen.QUOTE,
+                                onClick = { vm.navigate(AppScreen.QUOTE) },
+                                icon = {
+                                    BadgedBox(
+                                        badge = {
+                                            if (itemCount > 0) {
+                                                Badge(containerColor = AppColors.Accent) {
+                                                    Text("$itemCount", color = Color.White, fontSize = 9.sp)
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Icon(if (state.screen == AppScreen.QUOTE) Icons.Filled.ReceiptLong else Icons.Outlined.ReceiptLong, "Quote")
+                                    }
+                                },
+                                label = { Text("Quote", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) },
+                                colors = navColors,
+                            )
+                            NavigationBarItem(
+                                selected = state.screen == AppScreen.PHOTOS,
+                                onClick = { vm.navigate(AppScreen.PHOTOS) },
+                                icon = { Icon(if (state.screen == AppScreen.PHOTOS) Icons.Filled.PhotoLibrary else Icons.Outlined.PhotoLibrary, "Photos") },
+                                label = { Text("Photos", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) },
+                                colors = navColors,
+                            )
+                            NavigationBarItem(
+                                selected = state.screen == AppScreen.MAP,
+                                onClick = { vm.navigate(AppScreen.MAP) },
+                                icon = { Icon(if (state.screen == AppScreen.MAP) Icons.Filled.LocationOn else Icons.Outlined.LocationOn, "Map") },
+                                label = { Text("Map", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) },
+                                colors = navColors,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            when (state.screen) {
+                AppScreen.HOME -> HomeScreen(
+                    state = state,
+                    onOpenDraw = { vm.navigate(AppScreen.DRAW) },
+                    onSelectProduct = { p ->
+                        if (p.openSingleCalc) {
+                            showHomeSingleCalc = true
+                        } else {
+                            vm.openPresetInDraw(p.template, p.widthIn, p.breadthIn, openSingleCalc = false)
+                        }
+                    },
+                    onNavigate = vm::navigate,
+                    onOpenSingleCalc = { showHomeSingleCalc = true },
+                    onChangeRate = vm::setRate,
+                )
+
+                AppScreen.DRAW -> DrawScreen(
+                    state = state,
+                    vm = vm,
+                    onBack = { vm.navigate(AppScreen.HOME) },
+                    onOpenQuote = { vm.navigate(AppScreen.QUOTE) },
+                )
+
+                AppScreen.QUOTE -> QuotationScreen(
+                    state = state,
+                    vm = vm,
+                    onOpenDraw = { vm.navigate(AppScreen.DRAW) },
+                )
+
+                AppScreen.PHOTOS -> PhotosScreen(photos = state.photos)
+
+                AppScreen.MAP -> MapScreen(onToast = vm::showToast)
+            }
+        }
+    }
+
+    if (showHomeSingleCalc) {
+        SingleWoodCalcSheet(
+            ratePerCft = state.ratePerCft,
+            initialW = state.cad.widthIn,
+            initialB = state.cad.breadthIn,
+            onAdd = { ft, inch, w, b, q ->
+                showHomeSingleCalc = false
+                vm.addSingleWoodItem(ft, inch, w, b, q)
+            },
+            onDismiss = { showHomeSingleCalc = false },
+        )
+    }
+}

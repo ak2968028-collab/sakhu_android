@@ -1,0 +1,26 @@
+[
+    {
+        "merged": "com.sakhuwood.app-debug-37:/mipmap-xxxhdpi_ic_launcher.png.flat",
+        "source": "com.sakhuwood.app-main-39:/mipmap-xxxhdpi/ic_launcher.png"
+    },
+    {
+        "merged": "com.sakhuwood.app-debug-37:/mipmap-mdpi_ic_launcher.png.flat",
+        "source": "com.sakhuwood.app-main-39:/mipmap-mdpi/ic_launcher.png"
+    },
+    {
+        "merged": "com.sakhuwood.app-debug-37:/mipmap-xhdpi_ic_launcher.png.flat",
+        "source": "com.sakhuwood.app-main-39:/mipmap-xhdpi/ic_launcher.png"
+    },
+    {
+        "merged": "com.sakhuwood.app-debug-37:/xml_file_paths.xml.flat",
+        "source": "com.sakhuwood.app-main-39:/xml/file_paths.xml"
+    },
+    {
+        "merged": "com.sakhuwood.app-debug-37:/mipmap-hdpi_ic_launcher.png.flat",
+        "source": "com.sakhuwood.app-main-39:/mipmap-hdpi/ic_launcher.png"
+    },
+    {
+        "merged": "com.sakhuwood.app-debug-37:/mipmap-xxhdpi_ic_launcher.png.flat",
+        "source": "com.sakhuwood.app-main-39:/mipmap-xxhdpi/ic_launcher.png"
+    }
+]

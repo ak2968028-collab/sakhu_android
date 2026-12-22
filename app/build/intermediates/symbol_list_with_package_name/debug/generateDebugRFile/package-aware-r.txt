@@ -1,0 +1,5 @@
+com.sakhuwood.app
+mipmap ic_launcher
+string app_name
+style Theme_SakhuWood
+xml file_paths

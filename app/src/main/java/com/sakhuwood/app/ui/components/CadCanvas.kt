@@ -1,0 +1,1050 @@
+package com.sakhuwood.app.ui.components
+
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import com.sakhuwood.app.cad.CadEngine
+import com.sakhuwood.app.cad.CadMath
+import com.sakhuwood.app.model.CadBar
+import com.sakhuwood.app.model.CadTool
+import com.sakhuwood.app.model.JointKind
+import com.sakhuwood.app.model.Point2D
+import com.sakhuwood.app.model.SnapResult
+import com.sakhuwood.app.model.SnapType
+import com.sakhuwood.app.model.fmtDim
+import com.sakhuwood.app.model.formatBarLength
+import com.sakhuwood.app.model.formatFeetInches
+import com.sakhuwood.app.state.CadWorkspaceState
+import com.sakhuwood.app.ui.theme.AppColors
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+data class LiveCursorHud(
+    val worldPt: Point2D,
+    val snapType: SnapType,
+    val previewLengthIn: Double? = null,
+    val previewAngleDeg: Double? = null,
+    val previewDirection: Point2D? = null,
+    val isConnectedSnap: Boolean = false,
+)
+
+/**
+ * Full-page interactive AutoCAD-style real-scale 2D drafting canvas.
+ *
+ * Key features:
+ * - True real-world scale in inches (12" = 1'-0"), origin at bottom-left floor corner.
+ * - Top & Left architectural rulers with dynamic tick spacing (`1"`, `3"`, `6"`, `1'`, `2'`, ...).
+ * - Multi-touch pinch-to-zoom & two-finger pan available in EVERY tool mode.
+ * - AutoCAD OSNAP indicators: END □ (green), MID △ (cyan), INT ✕ (teal), T-JOINT ◇ (amber).
+ * - AutoCAD OTRACK dashed alignment guide rays lining up with existing vertices.
+ * - Connected joint indicators: Corner (green halo), T-Junction (teal double-ring), Open End (amber hollow ring).
+ * - Closed-frame rectangular shading fill.
+ * - Proportional timber cross-section thickness OR crisp hairline wireframe.
+ * - Seamless BOTH tap-to-place chain drawing AND click-drag drawing (with thumb-clear offset!).
+ * - AutoCAD Select & Endpoint Grip dragging keeping connected corners locked together.
+ */
+@Composable
+fun CadCanvas(
+    cad: CadWorkspaceState,
+    modifier: Modifier = Modifier,
+    onSetAnchor: (Point2D?) -> Unit,
+    onAddBar: (start: Point2D, end: Point2D, closedOntoExisting: Boolean) -> Unit,
+    onSelectBar: (String?) -> Unit,
+    onOpenBarEditor: (String) -> Unit,
+    onBeginGripDrag: () -> Unit,
+    onMoveGripLive: (barId: String, moveStart: Boolean, newPoint: Point2D) -> Unit,
+    onHudUpdate: (LiveCursorHud?) -> Unit,
+    onRequestDirectLength: (start: Point2D, direction: Point2D) -> Unit,
+) {
+    val density = LocalDensity.current.density
+    val haptics = LocalHapticFeedback.current
+    val rulerSizePx = with(LocalDensity.current) { 26.dp.toPx() }
+
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+
+    // Camera state: screenX = ruler + originX + worldX * pxPerInch
+    //               screenY = ruler + originY - worldY * pxPerInch  (Y points UP!)
+    var pxPerInch by remember { mutableFloatStateOf(6.2f) }
+    var originX by remember { mutableFloatStateOf(80f) }
+    var originY by remember { mutableFloatStateOf(600f) }
+
+    // Live interactive gesture state
+    var hoverSnap by remember { mutableStateOf<SnapResult?>(null) }
+    var dragPreviewStart by remember { mutableStateOf<Point2D?>(null) }
+    var lastSnapType by remember { mutableStateOf(SnapType.NONE) }
+    var activeGrip by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+
+    val latestCad by rememberUpdatedState(cad)
+    val latestPxPerInch by rememberUpdatedState(pxPerInch)
+    val latestOriginX by rememberUpdatedState(originX)
+    val latestOriginY by rememberUpdatedState(originY)
+
+    fun worldToScreen(pt: Point2D, scale: Float = pxPerInch, ox: Float = originX, oy: Float = originY): Offset =
+        Offset(
+            x = rulerSizePx + ox + (pt.x * scale).toFloat(),
+            y = rulerSizePx + oy - (pt.y * scale).toFloat(),
+        )
+
+    fun screenToWorld(pos: Offset, scale: Float = latestPxPerInch, ox: Float = latestOriginX, oy: Float = latestOriginY): Point2D =
+        Point2D(
+            x = ((pos.x - rulerSizePx - ox) / scale).toDouble(),
+            y = ((oy - (pos.y - rulerSizePx)) / scale).toDouble(),
+        )
+
+    fun fitToView(bars: List<CadBar>, size: IntSize) {
+        if (size.width <= 0 || size.height <= 0) return
+        val drawW = (size.width - rulerSizePx).coerceAtLeast(100f)
+        val drawH = (size.height - rulerSizePx).coerceAtLeast(100f)
+        val (minPt, maxPt, hasBars) = CadMath.boundsOf(bars.flatMap { listOf(it.start, it.end) })
+        val spanW = if (hasBars) max(24.0, maxPt.x - minPt.x) else 48.0
+        val spanH = if (hasBars) max(24.0, maxPt.y - minPt.y) else 84.0
+        val padFactor = 0.64f // leaves roomy margins for dimension lines & HUD chips
+        val newScale = min(drawW * padFactor / spanW.toFloat(), drawH * padFactor / spanH.toFloat())
+            .coerceIn(1.5f, 36f)
+        val cx = if (hasBars) (minPt.x + maxPt.x) / 2.0 else 24.0
+        val cy = if (hasBars) (minPt.y + maxPt.y) / 2.0 else 42.0
+        pxPerInch = newScale
+        originX = drawW / 2f - (cx * newScale).toFloat()
+        originY = drawH / 2f + (cy * newScale).toFloat()
+    }
+
+    // Auto-fit when canvas first measures or user presses Fit / loads a template
+    LaunchedEffect(cad.fitTrigger, canvasSize) {
+        if (canvasSize.width > 0 && canvasSize.height > 0) {
+            fitToView(cad.bars, canvasSize)
+        }
+    }
+
+    // Native text paints remembered for smooth 60fps canvas rendering
+    val textPaints = remember(density) { CadPaints(density) }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { canvasSize = it }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val curCad = latestCad
+                    val downPos = down.position
+                    val downWorld = screenToWorld(downPos)
+                    val startMs = System.currentTimeMillis()
+                    var maxDragPx = 0f
+                    var isMultiTouch = false
+                    var lastPos = downPos
+                    var startedGrip = false
+                    var tapAnchorStart: Point2D? = null
+
+                    // Detect if user grabbed a selected bar's endpoint grip
+                    val selectedBar = curCad.selectedBarId?.let { id -> curCad.bars.firstOrNull { it.id == id } }
+                    if (selectedBar != null && curCad.activeTool != CadTool.PAN) {
+                        val grip = CadEngine.hitTestGrip(downWorld, selectedBar, latestPxPerInch, 26f, density)
+                        if (grip != null) {
+                            activeGrip = selectedBar.id to grip
+                            startedGrip = true
+                            onBeginGripDrag()
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    }
+
+                    // For LINE tool, remember snap point at finger down
+                    val downSnap = if (curCad.activeTool == CadTool.LINE && !startedGrip) {
+                        CadEngine.findSnap(
+                            rawWorld = downWorld,
+                            bars = curCad.bars,
+                            pxPerInch = latestPxPerInch,
+                            anchor = curCad.chainAnchor,
+                            osnapEnabled = curCad.osnapEnabled,
+                            gridSnapEnabled = curCad.gridSnapEnabled,
+                            gridStepIn = curCad.gridStepIn,
+                            orthoLock = curCad.orthoLock,
+                            density = density,
+                        )
+                    } else null
+
+                    if (curCad.activeTool == CadTool.LINE && !startedGrip && downSnap != null) {
+                        tapAnchorStart = curCad.chainAnchor ?: downSnap.point
+                        dragPreviewStart = tapAnchorStart
+                        hoverSnap = downSnap
+                        val isConn = downSnap.type == SnapType.ENDPOINT || downSnap.type == SnapType.MIDPOINT ||
+                            downSnap.type == SnapType.ON_BAR || downSnap.type == SnapType.INTERSECTION
+                        val anchorPt = curCad.chainAnchor
+                        onHudUpdate(
+                            LiveCursorHud(
+                                worldPt = downSnap.point,
+                                snapType = downSnap.type,
+                                previewLengthIn = anchorPt?.distanceTo(downSnap.point),
+                                previewAngleDeg = anchorPt?.let { angleDeg(it, downSnap.point) },
+                                previewDirection = anchorPt?.let { downSnap.point - it },
+                                isConnectedSnap = isConn,
+                            )
+                        )
+                    }
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressedPointers = event.changes.filter { it.pressed }
+                        if (pressedPointers.isEmpty()) break
+
+                        if (pressedPointers.size >= 2) {
+                            // Two-finger pinch-zoom + pan ALWAYS works in any tool!
+                            isMultiTouch = true
+                            if (startedGrip) {
+                                activeGrip = null
+                                startedGrip = false
+                            }
+                            dragPreviewStart = null
+                            hoverSnap = null
+                            onHudUpdate(null)
+
+                            val zoom = event.calculateZoom()
+                            val pan = event.calculatePan()
+                            val centroid = event.calculateCentroid()
+                            val oldScale = pxPerInch
+                            val newScale = (oldScale * zoom).coerceIn(1.2f, 48f)
+                            val appliedZoom = newScale / oldScale
+
+                            val cx = centroid.x - rulerSizePx
+                            val cy = centroid.y - rulerSizePx
+                            originX = cx - (cx - originX) * appliedZoom + pan.x
+                            originY = cy - (cy - originY) * appliedZoom + pan.y
+                            pxPerInch = newScale
+
+                            event.changes.forEach { it.consume() }
+                            continue
+                        }
+
+                        if (isMultiTouch) {
+                            // Ignore tail of pinch gesture
+                            event.changes.forEach { it.consume() }
+                            continue
+                        }
+
+                        val change = pressedPointers.first()
+                        val pos = change.position
+                        maxDragPx = max(maxDragPx, (pos - downPos).getDistance())
+                        val delta = pos - lastPos
+                        lastPos = pos
+                        change.consume()
+
+                        when {
+                            startedGrip && activeGrip != null -> {
+                                val (bId, isStart) = activeGrip!!
+                                val bar = latestCad.bars.firstOrNull { it.id == bId }
+                                val otherEnd = if (bar == null) null else if (isStart) bar.end else bar.start
+                                // Offset slightly above finger for clear visibility
+                                val aimPos = Offset(pos.x, pos.y - 16f * density)
+                                val snap = CadEngine.findSnap(
+                                    rawWorld = screenToWorld(aimPos),
+                                    bars = latestCad.bars,
+                                    pxPerInch = latestPxPerInch,
+                                    anchor = otherEnd,
+                                    osnapEnabled = latestCad.osnapEnabled,
+                                    gridSnapEnabled = latestCad.gridSnapEnabled,
+                                    gridStepIn = latestCad.gridStepIn,
+                                    orthoLock = latestCad.orthoLock,
+                                    excludeBarId = bId,
+                                    density = density,
+                                )
+                                if (snap.type != lastSnapType && snap.type != SnapType.NONE && snap.type != SnapType.GRID) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                lastSnapType = snap.type
+                                hoverSnap = snap
+                                onMoveGripLive(bId, isStart, snap.point)
+                                onHudUpdate(
+                                    LiveCursorHud(
+                                        worldPt = snap.point,
+                                        snapType = snap.type,
+                                        previewLengthIn = otherEnd?.distanceTo(snap.point),
+                                        previewAngleDeg = otherEnd?.let { angleDeg(it, snap.point) },
+                                        isConnectedSnap = snap.type == SnapType.ENDPOINT || snap.type == SnapType.ON_BAR,
+                                    )
+                                )
+                            }
+
+                            latestCad.activeTool == CadTool.PAN -> {
+                                originX += delta.x
+                                originY += delta.y
+                            }
+
+                            latestCad.activeTool == CadTool.LINE -> {
+                                // Offset aim slightly upward only once user drags clearly so finger doesn't hide crosshair
+                                val aimPos = if (maxDragPx > 14f * density) {
+                                    Offset(pos.x, pos.y - 22f * density)
+                                } else pos
+                                val anchor = latestCad.chainAnchor ?: tapAnchorStart
+                                val snap = CadEngine.findSnap(
+                                    rawWorld = screenToWorld(aimPos),
+                                    bars = latestCad.bars,
+                                    pxPerInch = latestPxPerInch,
+                                    anchor = anchor,
+                                    osnapEnabled = latestCad.osnapEnabled,
+                                    gridSnapEnabled = latestCad.gridSnapEnabled,
+                                    gridStepIn = latestCad.gridStepIn,
+                                    orthoLock = latestCad.orthoLock,
+                                    density = density,
+                                )
+                                if (snap.type != lastSnapType && snap.type != SnapType.NONE && snap.type != SnapType.GRID) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                lastSnapType = snap.type
+                                hoverSnap = snap
+                                dragPreviewStart = anchor
+                                val isConn = snap.type == SnapType.ENDPOINT || snap.type == SnapType.MIDPOINT ||
+                                    snap.type == SnapType.ON_BAR || snap.type == SnapType.INTERSECTION
+                                onHudUpdate(
+                                    LiveCursorHud(
+                                        worldPt = snap.point,
+                                        snapType = snap.type,
+                                        previewLengthIn = anchor?.distanceTo(snap.point),
+                                        previewAngleDeg = anchor?.let { angleDeg(it, snap.point) },
+                                        previewDirection = anchor?.let { snap.point - it },
+                                        isConnectedSnap = isConn,
+                                    )
+                                )
+                            }
+
+                            latestCad.activeTool == CadTool.SELECT -> {
+                                // Pan canvas smoothly when dragging empty space in Select mode
+                                if (maxDragPx > 8f * density) {
+                                    originX += delta.x
+                                    originY += delta.y
+                                }
+                            }
+                        }
+                    }
+
+                    // Pointer UP
+                    val wasTap = !isMultiTouch && maxDragPx < 14f * density && (System.currentTimeMillis() - startMs) < 550
+                    if (startedGrip) {
+                        activeGrip = null
+                        hoverSnap = null
+                        onHudUpdate(null)
+                        return@awaitEachGesture
+                    }
+
+                    if (isMultiTouch) return@awaitEachGesture
+
+                    val endSnap = hoverSnap
+                    val latest = latestCad
+
+                    when (latest.activeTool) {
+                        CadTool.LINE -> {
+                            val activeAnchor = latest.chainAnchor
+                            if (wasTap) {
+                                val pt = endSnap?.point ?: downSnap?.point ?: screenToWorld(downPos)
+                                val hitBarIfNoAnchor = if (activeAnchor == null) {
+                                    CadEngine.hitTestBar(downWorld, latest.bars, latestPxPerInch, 18f, density)
+                                } else null
+
+                                // If user taps near middle of a bar (not its endpoint) with no anchor, open its editor!
+                                if (activeAnchor == null && hitBarIfNoAnchor != null &&
+                                    downSnap?.type != SnapType.ENDPOINT && downSnap?.type != SnapType.MIDPOINT
+                                ) {
+                                    onSelectBar(hitBarIfNoAnchor.id)
+                                    onOpenBarEditor(hitBarIfNoAnchor.id)
+                                    dragPreviewStart = null
+                                    hoverSnap = null
+                                    onHudUpdate(null)
+                                } else if (activeAnchor == null) {
+                                    onSetAnchor(pt)
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    dragPreviewStart = pt
+                                } else {
+                                    val closed = endSnap?.type == SnapType.ENDPOINT || endSnap?.type == SnapType.ON_BAR
+                                    if (activeAnchor.distanceTo(pt) >= 0.75) {
+                                        onAddBar(activeAnchor, pt, closed)
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    } else {
+                                        // Tapping same anchor ends chain cleanly
+                                        onSetAnchor(null)
+                                    }
+                                    dragPreviewStart = null
+                                    hoverSnap = null
+                                }
+                            } else {
+                                // Click-and-drag draw: place line immediately from anchor/start to released snap!
+                                val p1 = activeAnchor ?: tapAnchorStart
+                                val p2 = endSnap?.point
+                                if (p1 != null && p2 != null && p1.distanceTo(p2) >= 1.0) {
+                                    val closed = endSnap.type == SnapType.ENDPOINT || endSnap.type == SnapType.ON_BAR
+                                    onAddBar(p1, p2, closed)
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                                dragPreviewStart = null
+                                hoverSnap = null
+                            }
+                            lastSnapType = SnapType.NONE
+                        }
+
+                        CadTool.SELECT -> {
+                            if (wasTap) {
+                                val hit = CadEngine.hitTestBar(downWorld, latest.bars, latestPxPerInch, 22f, density)
+                                if (hit != null) {
+                                    if (hit.id == latest.selectedBarId) {
+                                        onOpenBarEditor(hit.id)
+                                    } else {
+                                        onSelectBar(hit.id)
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                } else {
+                                    onSelectBar(null)
+                                }
+                            }
+                        }
+
+                        CadTool.PAN -> Unit
+                    }
+                }
+            }
+    ) {
+        val w = size.width
+        val h = size.height
+
+        // 1. Drafting paper background
+        drawRect(color = AppColors.CadBg, size = size)
+
+        // 2. Adaptive real-scale grid (clipped inside ruler frame)
+        drawRealScaleGrid(
+            w = w,
+            h = h,
+            rulerSize = rulerSizePx,
+            pxPerInch = pxPerInch,
+            originX = originX,
+            originY = originY,
+            preferredMinorIn = cad.gridStepIn,
+        )
+
+        // 3. Closed rectangular frame panel shading
+        for (region in cad.connectivity.closedRegions) {
+            val tl = worldToScreen(Point2D(region.minX, region.maxY))
+            val br = worldToScreen(Point2D(region.maxX, region.minY))
+            drawRect(
+                color = AppColors.CadClosedFill,
+                topLeft = tl,
+                size = Size(br.x - tl.x, br.y - tl.y),
+            )
+        }
+
+        // 4. Overall bounding-box auto-dimensions (Total Width & Total Height)
+        if (cad.bars.isNotEmpty()) {
+            drawOverallDimensions(cad.bars, ::worldToScreen, textPaints, density)
+        }
+
+        // 5. Timber bars (real-scale section thickness OR clean hairline CAD mode)
+        val woodPx = (cad.breadthIn.toFloat() * pxPerInch).coerceIn(6f * density / 2.75f, 34f * density / 2.75f)
+        if (cad.showRealThickness) {
+            // Outline pass first for crisp mitered corners
+            for (bar in cad.bars) {
+                val p1 = worldToScreen(bar.start)
+                val p2 = worldToScreen(bar.end)
+                val isSel = bar.id == cad.selectedBarId
+                drawLine(
+                    color = if (isSel) AppColors.CadSelected else AppColors.WoodDark,
+                    start = p1,
+                    end = p2,
+                    strokeWidth = woodPx + 2.2f * density / 2.75f,
+                    cap = StrokeCap.Square,
+                )
+            }
+            // Timber fill pass
+            for (bar in cad.bars) {
+                val p1 = worldToScreen(bar.start)
+                val p2 = worldToScreen(bar.end)
+                val isSel = bar.id == cad.selectedBarId
+                drawLine(
+                    color = if (isSel) Color(0xFFFFD8B5) else AppColors.WoodFill,
+                    start = p1,
+                    end = p2,
+                    strokeWidth = (woodPx - 1.2f * density / 2.75f).coerceAtLeast(2f),
+                    cap = StrokeCap.Square,
+                )
+            }
+            // Architectural dashed centerline
+            val dashCenter = PathEffect.dashPathEffect(floatArrayOf(6f * density / 2f, 4f * density / 2f), 0f)
+            for (bar in cad.bars) {
+                drawLine(
+                    color = AppColors.WoodDark.copy(alpha = 0.45f),
+                    start = worldToScreen(bar.start),
+                    end = worldToScreen(bar.end),
+                    strokeWidth = 0.8f * density / 2f,
+                    pathEffect = dashCenter,
+                )
+            }
+        } else {
+            for (bar in cad.bars) {
+                val isSel = bar.id == cad.selectedBarId
+                drawLine(
+                    color = if (isSel) AppColors.CadSelected else AppColors.WoodDark,
+                    start = worldToScreen(bar.start),
+                    end = worldToScreen(bar.end),
+                    strokeWidth = if (isSel) 4.2f * density / 2f else 2.8f * density / 2f,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+
+        // 6. Connected Line & Joint Indicators!
+        for (node in cad.connectivity.nodes) {
+            val sp = worldToScreen(node.point)
+            when (node.kind) {
+                JointKind.JUNCTION -> {
+                    drawCircle(color = AppColors.CadJointJunction.copy(alpha = 0.22f), radius = 9.5f * density, center = sp)
+                    drawCircle(color = AppColors.CadJointJunction, radius = 5.6f * density, center = sp)
+                    drawCircle(color = Color.White, radius = 2.4f * density, center = sp)
+                }
+                JointKind.CORNER -> {
+                    drawCircle(color = AppColors.CadJointConnected.copy(alpha = 0.22f), radius = 8f * density, center = sp)
+                    drawCircle(color = AppColors.CadJointConnected, radius = 4.6f * density, center = sp)
+                    drawCircle(color = Color.White, radius = 1.9f * density, center = sp)
+                }
+                JointKind.OPEN -> {
+                    drawCircle(color = AppColors.CadJointOpen.copy(alpha = 0.16f), radius = 8.5f * density, center = sp)
+                    drawCircle(color = Color.White, radius = 4.5f * density, center = sp)
+                    drawCircle(
+                        color = AppColors.CadJointOpen,
+                        radius = 4.5f * density,
+                        center = sp,
+                        style = Stroke(width = 2.0f * density),
+                    )
+                }
+            }
+        }
+
+        // 7. Per-bar dimension pill labels (#1: 7'-0")
+        cad.bars.forEachIndexed { idx, bar ->
+            drawBarDimensionPill(
+                idx = idx + 1,
+                bar = bar,
+                selected = bar.id == cad.selectedBarId,
+                offsetPx = (if (cad.showRealThickness) woodPx / 2f else 4f * density) + 15f * density,
+                worldToScreen = ::worldToScreen,
+                paints = textPaints,
+                density = density,
+            )
+        }
+
+        // 8. Selected bar AutoCAD endpoint grip handles
+        val selBar = cad.selectedBarId?.let { id -> cad.bars.firstOrNull { it.id == id } }
+        if (selBar != null) {
+            for (pt in listOf(selBar.start, selBar.end)) {
+                val sp = worldToScreen(pt)
+                val box = 12f * density
+                drawRect(
+                    color = AppColors.CadSelected,
+                    topLeft = Offset(sp.x - box / 2f, sp.y - box / 2f),
+                    size = Size(box, box),
+                )
+                drawRect(
+                    color = Color.White,
+                    topLeft = Offset(sp.x - box / 2f + 2.2f * density, sp.y - box / 2f + 2.2f * density),
+                    size = Size(box - 4.4f * density, box - 4.4f * density),
+                    style = Stroke(width = 1.6f * density),
+                )
+            }
+        }
+
+        // 9. OTRACK Alignment Guide Rays
+        val snap = hoverSnap
+        if (snap != null && snap.trackingGuides.isNotEmpty()) {
+            val rayDash = PathEffect.dashPathEffect(floatArrayOf(7f * density, 4f * density), 0f)
+            for (g in snap.trackingGuides) {
+                drawLine(
+                    color = AppColors.CadTrackGuide,
+                    start = worldToScreen(g.from),
+                    end = worldToScreen(g.to),
+                    strokeWidth = 1.4f * density,
+                    pathEffect = rayDash,
+                )
+            }
+        }
+
+        // 10. Active Chain Anchor (pulsing ring waiting for next AutoCAD line!)
+        val anchor = cad.chainAnchor
+        if (anchor != null) {
+            val ap = worldToScreen(anchor)
+            drawCircle(color = AppColors.CadPreview.copy(alpha = 0.22f), radius = 12f * density, center = ap)
+            drawCircle(color = AppColors.CadPreview, radius = 5.5f * density, center = ap)
+            drawCircle(color = Color.White, radius = 2.2f * density, center = ap)
+        }
+
+        // 11. Live Rubber-Band Line Preview + Dynamic Dimension Bubble + Crosshair
+        val previewStart = dragPreviewStart ?: anchor
+        if (snap != null) {
+            val cursorPx = worldToScreen(snap.point)
+
+            // Full-span subtle crosshair
+            val crossColor = AppColors.CadPreview.copy(alpha = 0.30f)
+            drawLine(crossColor, Offset(rulerSizePx, cursorPx.y), Offset(w, cursorPx.y), strokeWidth = 0.9f * density)
+            drawLine(crossColor, Offset(cursorPx.x, rulerSizePx), Offset(cursorPx.x, h), strokeWidth = 0.9f * density)
+
+            if (previewStart != null && previewStart.distanceTo(snap.point) >= 0.4) {
+                val p1 = worldToScreen(previewStart)
+                val previewDash = PathEffect.dashPathEffect(floatArrayOf(9f * density, 5f * density), 0f)
+                drawLine(
+                    color = AppColors.CadPreview,
+                    start = p1,
+                    end = cursorPx,
+                    strokeWidth = 2.8f * density,
+                    pathEffect = previewDash,
+                    cap = StrokeCap.Round,
+                )
+
+                // Live Dynamic Dimension Bubble along preview segment
+                val len = previewStart.distanceTo(snap.point)
+                val deg = angleDeg(previewStart, snap.point).roundToInt()
+                val label = "${formatFeetInches(len)}  ∠$deg°" +
+                    if (snap.type == SnapType.ENDPOINT || snap.type == SnapType.ON_BAR) "  ● LINK" else ""
+                val mid = Offset((p1.x + cursorPx.x) / 2f, (p1.y + cursorPx.y) / 2f - 22f * density)
+                drawDynamicBubble(mid, label, textPaints, density, w, h)
+            }
+
+            // OSNAP Indicator Glyph
+            drawOsnapGlyph(cursorPx, snap.type, textPaints, density)
+        }
+
+        // 12. Empty canvas hint
+        if (cad.bars.isEmpty() && cad.chainAnchor == null && hoverSnap == null) {
+            val cx = rulerSizePx + (w - rulerSizePx) / 2f
+            val cy = rulerSizePx + (h - rulerSizePx) / 2f
+            drawContext.canvas.nativeCanvas.apply {
+                drawText("TAP OR DRAG TO DRAW REAL-SCALE LINES", cx, cy - 8f * density, textPaints.hintTitle)
+                drawText("Origin (0', 0') at orange floor line • Pinch to zoom", cx, cy + 12f * density, textPaints.hintSub)
+            }
+        }
+
+        // 13. Top & Left Architectural Real-Scale Rulers (drawn on top so grid never bleeds over!)
+        drawRulers(
+            w = w,
+            h = h,
+            rulerSize = rulerSizePx,
+            pxPerInch = pxPerInch,
+            originX = originX,
+            originY = originY,
+            paints = textPaints,
+            density = density,
+        )
+    }
+}
+
+private fun angleDeg(a: Point2D, b: Point2D): Double {
+    var d = atan2(b.y - a.y, b.x - a.x) * 180.0 / PI
+    if (d < 0) d += 360.0
+    return d
+}
+
+private fun DrawScope.drawRealScaleGrid(
+    w: Float,
+    h: Float,
+    rulerSize: Float,
+    pxPerInch: Float,
+    originX: Float,
+    originY: Float,
+    preferredMinorIn: Double,
+) {
+    val minWorldX = floor((-originX / pxPerInch).toDouble())
+    val maxWorldX = ceil(((w - rulerSize - originX) / pxPerInch).toDouble())
+    val minWorldY = floor(((originY - (h - rulerSize)) / pxPerInch).toDouble())
+    val maxWorldY = ceil((originY / pxPerInch).toDouble())
+
+    val minorStep = CadMath.chooseMinorGridInches(preferredMinorIn, pxPerInch)
+    val startX = floor(minWorldX / minorStep) * minorStep
+    val startY = floor(minWorldY / minorStep) * minorStep
+
+    var wx = startX
+    var safety = 0
+    while (wx <= maxWorldX && safety < 240) {
+        val sx = rulerSize + originX + (wx * pxPerInch).toFloat()
+        if (sx >= rulerSize) {
+            val isMajor = abs(wx % 12.0) < 0.01 || abs(abs(wx % 12.0) - 12.0) < 0.01
+            val isOrigin = abs(wx) < 0.01
+            drawLine(
+                color = when {
+                    isOrigin -> AppColors.CadFloorLine.copy(alpha = 0.7f)
+                    isMajor -> AppColors.CadGridMajor
+                    else -> AppColors.CadGridMinor
+                },
+                start = Offset(sx, rulerSize),
+                end = Offset(sx, h),
+                strokeWidth = if (isOrigin) 1.6f else if (isMajor) 1.1f else 0.7f,
+            )
+        }
+        wx += minorStep
+        safety++
+    }
+
+    var wy = startY
+    safety = 0
+    while (wy <= maxWorldY && safety < 240) {
+        val sy = rulerSize + originY - (wy * pxPerInch).toFloat()
+        if (sy >= rulerSize) {
+            val isMajor = abs(wy % 12.0) < 0.01 || abs(abs(wy % 12.0) - 12.0) < 0.01
+            val isFloor = abs(wy) < 0.01
+            drawLine(
+                color = when {
+                    isFloor -> AppColors.CadFloorLine
+                    isMajor -> AppColors.CadGridMajor
+                    else -> AppColors.CadGridMinor
+                },
+                start = Offset(rulerSize, sy),
+                end = Offset(w, sy),
+                strokeWidth = if (isFloor) 2.2f else if (isMajor) 1.1f else 0.7f,
+            )
+        }
+        wy += minorStep
+        safety++
+    }
+}
+
+private fun DrawScope.drawRulers(
+    w: Float,
+    h: Float,
+    rulerSize: Float,
+    pxPerInch: Float,
+    originX: Float,
+    originY: Float,
+    paints: CadPaints,
+    density: Float,
+) {
+    // Ruler strips background
+    drawRect(AppColors.CadRulerBg, Offset(0f, 0f), Size(w, rulerSize))
+    drawRect(AppColors.CadRulerBg, Offset(0f, 0f), Size(rulerSize, h))
+
+    val stepIn = CadMath.chooseRulerStepInches(pxPerInch)
+    val minWorldX = floor((-originX / pxPerInch) / stepIn).toInt() * stepIn
+    val maxWorldX = ceil(((w - rulerSize - originX) / pxPerInch) / stepIn).toInt() * stepIn
+    val minWorldY = floor(((originY - (h - rulerSize)) / pxPerInch) / stepIn).toInt() * stepIn
+    val maxWorldY = ceil((originY / pxPerInch) / stepIn).toInt() * stepIn
+
+    val native = drawContext.canvas.nativeCanvas
+
+    // Top X-axis ticks
+    var tx = minWorldX
+    var safety = 0
+    while (tx <= maxWorldX && safety < 80) {
+        val sx = rulerSize + originX + tx * pxPerInch
+        if (sx >= rulerSize + 4f) {
+            drawLine(AppColors.WoodDark.copy(alpha = 0.55f), Offset(sx, rulerSize - 6f * density), Offset(sx, rulerSize), 1f * density)
+            val label = formatRulerTick(tx)
+            native.drawText(label, sx, rulerSize - 9f * density, paints.rulerTextX)
+        }
+        tx += stepIn
+        safety++
+    }
+
+    // Left Y-axis ticks
+    var ty = minWorldY
+    safety = 0
+    while (ty <= maxWorldY && safety < 80) {
+        val sy = rulerSize + originY - ty * pxPerInch
+        if (sy >= rulerSize + 4f) {
+            drawLine(AppColors.WoodDark.copy(alpha = 0.55f), Offset(rulerSize - 6f * density, sy), Offset(rulerSize, sy), 1f * density)
+            val label = formatRulerTick(ty)
+            native.save()
+            native.rotate(-90f, rulerSize - 9f * density, sy)
+            native.drawText(label, rulerSize - 9f * density, sy, paints.rulerTextY)
+            native.restore()
+        }
+        ty += stepIn
+        safety++
+    }
+
+    // Corner origin box
+    drawRect(AppColors.WoodDark, Offset(0f, 0f), Size(rulerSize, rulerSize))
+    native.drawText("FT", rulerSize / 2f, rulerSize / 2f + 3f * density, paints.cornerUnit)
+
+    // Borders
+    drawLine(AppColors.CadRulerBorder, Offset(0f, rulerSize), Offset(w, rulerSize), 1.2f * density)
+    drawLine(AppColors.CadRulerBorder, Offset(rulerSize, 0f), Offset(rulerSize, h), 1.2f * density)
+}
+
+private fun formatRulerTick(inches: Int): String {
+    val absIn = abs(inches)
+    val sign = if (inches < 0) "-" else ""
+    return if (absIn % 12 == 0) {
+        "$sign${absIn / 12}'"
+    } else {
+        "$sign${absIn / 12}'${absIn % 12}\""
+    }
+}
+
+private fun DrawScope.drawOverallDimensions(
+    bars: List<CadBar>,
+    worldToScreen: (Point2D) -> Offset,
+    paints: CadPaints,
+    density: Float,
+) {
+    val (minPt, maxPt, ok) = CadMath.boundsOf(bars.flatMap { listOf(it.start, it.end) })
+    if (!ok) return
+    val tl = worldToScreen(Point2D(minPt.x, maxPt.y))
+    val br = worldToScreen(Point2D(maxPt.x, minPt.y))
+    val spanW = maxPt.x - minPt.x
+    val spanH = maxPt.y - minPt.y
+    val native = drawContext.canvas.nativeCanvas
+    val dimColor = AppColors.Accent
+    val tick = 6f * density
+
+    // Bottom Total Width dimension line
+    if (spanW > 1.0) {
+        val y = br.y + 30f * density
+        drawLine(dimColor.copy(alpha = 0.45f), Offset(tl.x, br.y + 6f * density), Offset(tl.x, y + tick), 0.9f * density)
+        drawLine(dimColor.copy(alpha = 0.45f), Offset(br.x, br.y + 6f * density), Offset(br.x, y + tick), 0.9f * density)
+        drawLine(dimColor, Offset(tl.x, y), Offset(br.x, y), 1.5f * density)
+        drawLine(dimColor, Offset(tl.x, y - tick), Offset(tl.x, y + tick), 1.8f * density)
+        drawLine(dimColor, Offset(br.x, y - tick), Offset(br.x, y + tick), 1.8f * density)
+        val txt = "W: ${formatFeetInches(spanW)}"
+        val tw = paints.overallDim.measureText(txt)
+        val midX = (tl.x + br.x) / 2f
+        val rect = RectF(midX - tw / 2f - 6f * density, y - 9f * density, midX + tw / 2f + 6f * density, y + 7f * density)
+        native.drawRoundRect(rect, 4f * density, 4f * density, paints.overallDimBg)
+        native.drawText(txt, midX, y + 3f * density, paints.overallDim)
+    }
+
+    // Left Total Height dimension line
+    if (spanH > 1.0) {
+        val x = tl.x - 32f * density
+        drawLine(dimColor.copy(alpha = 0.45f), Offset(tl.x - 6f * density, tl.y), Offset(x - tick, tl.y), 0.9f * density)
+        drawLine(dimColor.copy(alpha = 0.45f), Offset(tl.x - 6f * density, br.y), Offset(x - tick, br.y), 0.9f * density)
+        drawLine(dimColor, Offset(x, tl.y), Offset(x, br.y), 1.5f * density)
+        drawLine(dimColor, Offset(x - tick, tl.y), Offset(x + tick, tl.y), 1.8f * density)
+        drawLine(dimColor, Offset(x - tick, br.y), Offset(x + tick, br.y), 1.8f * density)
+        val txt = "H: ${formatFeetInches(spanH)}"
+        val tw = paints.overallDim.measureText(txt)
+        val midY = (tl.y + br.y) / 2f
+        native.save()
+        native.rotate(-90f, x, midY)
+        val rect = RectF(x - tw / 2f - 6f * density, midY - 9f * density, x + tw / 2f + 6f * density, midY + 7f * density)
+        native.drawRoundRect(rect, 4f * density, 4f * density, paints.overallDimBg)
+        native.drawText(txt, x, midY + 3f * density, paints.overallDim)
+        native.restore()
+    }
+}
+
+private fun DrawScope.drawBarDimensionPill(
+    idx: Int,
+    bar: CadBar,
+    selected: Boolean,
+    offsetPx: Float,
+    worldToScreen: (Point2D) -> Offset,
+    paints: CadPaints,
+    density: Float,
+) {
+    val p1 = worldToScreen(bar.start)
+    val p2 = worldToScreen(bar.end)
+    val mid = Offset((p1.x + p2.x) / 2f, (p1.y + p2.y) / 2f)
+    val angle = atan2(p2.y - p1.y, p2.x - p1.x)
+    val nx = -sin(angle)
+    val ny = cos(angle)
+    val lx = mid.x + nx * offsetPx
+    val ly = mid.y + ny * offsetPx
+    val txt = "#$idx ${formatBarLength(bar)}"
+    val tw = paints.barLabel.measureText(txt)
+    val rect = RectF(lx - tw / 2f - 5.5f * density, ly - 8.5f * density, lx + tw / 2f + 5.5f * density, ly + 6f * density)
+    val native = drawContext.canvas.nativeCanvas
+    native.drawRoundRect(rect, 5f * density, 5f * density, if (selected) paints.barLabelBgSelected else paints.barLabelBg)
+    native.drawRoundRect(rect, 5f * density, 5f * density, if (selected) paints.barLabelBorderSel else paints.barLabelBorder)
+    native.drawText(txt, lx, ly + 2.5f * density, if (selected) paints.barLabelSelected else paints.barLabel)
+}
+
+private fun DrawScope.drawDynamicBubble(
+    pos: Offset,
+    text: String,
+    paints: CadPaints,
+    density: Float,
+    canvasW: Float,
+    canvasH: Float,
+) {
+    val tw = paints.bubbleText.measureText(text)
+    val padX = 8f * density
+    val halfW = tw / 2f + padX
+    val cx = pos.x.coerceIn(halfW + 12f * density, canvasW - halfW - 12f * density)
+    val cy = pos.y.coerceIn(58f * density, canvasH - 36f * density)
+    val rect = RectF(cx - halfW, cy - 11f * density, cx + halfW, cy + 9f * density)
+    val native = drawContext.canvas.nativeCanvas
+    native.drawRoundRect(rect, 99f, 99f, paints.bubbleBg)
+    native.drawText(text, cx, cy + 3.2f * density, paints.bubbleText)
+}
+
+private fun DrawScope.drawOsnapGlyph(
+    center: Offset,
+    type: SnapType,
+    paints: CadPaints,
+    density: Float,
+) {
+    val r = 9f * density
+    val stroke = Stroke(width = 2.4f * density)
+    val native = drawContext.canvas.nativeCanvas
+    when (type) {
+        SnapType.ENDPOINT -> {
+            drawRect(AppColors.CadSnapEnd.copy(alpha = 0.22f), Offset(center.x - r, center.y - r), Size(r * 2, r * 2))
+            drawRect(AppColors.CadSnapEnd, Offset(center.x - r, center.y - r), Size(r * 2, r * 2), style = stroke)
+            native.drawText("END", center.x + r + 5f * density, center.y - r, paints.snapEnd)
+        }
+        SnapType.MIDPOINT -> {
+            val tri = Path().apply {
+                moveTo(center.x, center.y - r)
+                lineTo(center.x + r, center.y + r * 0.85f)
+                lineTo(center.x - r, center.y + r * 0.85f)
+                close()
+            }
+            drawPath(tri, AppColors.CadSnapMid.copy(alpha = 0.2f))
+            drawPath(tri, AppColors.CadSnapMid, style = stroke)
+            native.drawText("MID", center.x + r + 5f * density, center.y - r, paints.snapMid)
+        }
+        SnapType.INTERSECTION -> {
+            drawLine(AppColors.CadSnapInt, Offset(center.x - r, center.y - r), Offset(center.x + r, center.y + r), 2.5f * density)
+            drawLine(AppColors.CadSnapInt, Offset(center.x + r, center.y - r), Offset(center.x - r, center.y + r), 2.5f * density)
+            native.drawText("INT", center.x + r + 5f * density, center.y - r, paints.snapInt)
+        }
+        SnapType.ON_BAR -> {
+            val d = Path().apply {
+                moveTo(center.x, center.y - r)
+                lineTo(center.x + r, center.y)
+                lineTo(center.x, center.y + r)
+                lineTo(center.x - r, center.y)
+                close()
+            }
+            drawPath(d, AppColors.CadSnapOnBar.copy(alpha = 0.2f))
+            drawPath(d, AppColors.CadSnapOnBar, style = stroke)
+            native.drawText("TEE", center.x + r + 5f * density, center.y - r, paints.snapOnBar)
+        }
+        SnapType.GRID -> {
+            drawCircle(AppColors.CadPreview.copy(alpha = 0.5f), radius = 4.5f * density, center = center)
+            drawCircle(AppColors.CadPreview, radius = 2.2f * density, center = center)
+        }
+        SnapType.NONE -> {
+            drawCircle(AppColors.CadPreview, radius = 3.2f * density, center = center)
+        }
+    }
+}
+
+private class CadPaints(density: Float) {
+    val rulerTextX = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AppColors.WoodDark.toArgb()
+        textSize = 9.2f * density
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    }
+    val rulerTextY = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AppColors.WoodDark.toArgb()
+        textSize = 9.2f * density
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    }
+    val cornerUnit = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AppColors.Peach.toArgb()
+        textSize = 8.5f * density
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    }
+    val overallDim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AppColors.Accent.toArgb()
+        textSize = 10.5f * density
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    val overallDimBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xF5FFF7ED.toInt()
+    }
+    val barLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AppColors.WoodDark.toArgb()
+        textSize = 9.6f * density
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    val barLabelSelected = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textSize = 9.8f * density
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    val barLabelBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xECFFFFFF.toInt()
+    }
+    val barLabelBgSelected = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AppColors.CadSelected.toArgb()
+    }
+    val barLabelBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 0.9f * density
+        color = AppColors.Border.toArgb()
+    }
+    val barLabelBorderSel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * density
+        color = AppColors.CadSelected.toArgb()
+    }
+    val bubbleBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AppColors.WoodDark.toArgb()
+    }
+    val bubbleText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textSize = 10.5f * density
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    }
+    val hintTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AppColors.WoodDark.toArgb()
+        textSize = 12f * density
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    val hintSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AppColors.Muted.toArgb()
+        textSize = 10.2f * density
+        textAlign = Paint.Align.CENTER
+    }
+    val snapEnd = snapLabelPaint(AppColors.CadSnapEnd.toArgb(), density)
+    val snapMid = snapLabelPaint(AppColors.CadSnapMid.toArgb(), density)
+    val snapInt = snapLabelPaint(AppColors.CadSnapInt.toArgb(), density)
+    val snapOnBar = snapLabelPaint(AppColors.CadSnapOnBar.toArgb(), density)
+
+    private fun snapLabelPaint(col: Int, density: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = col
+        textSize = 9.5f * density
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    }
+}
