@@ -3,9 +3,11 @@ package com.sakhuwood.app.model
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * World coordinate in REAL INCHES.
@@ -24,16 +26,98 @@ data class Point2D(
 
 /**
  * A single timber member in real inches.
+ * [curveHeightIn] is the signed circular-arc sagitta (bulge) perpendicular to start -> end.
+ * - 0.0 = straight bar
+ * - Positive = bulges toward (-dy, dx) (UPWARD for left-to-right horizontal bars)
+ * - Negative = bulges the opposite side
  */
 data class CadBar(
     val id: String,
     val start: Point2D,
     val end: Point2D,
     val label: String? = null,
+    val curveHeightIn: Double = 0.0,
 ) {
-    val lengthIn: Double get() = start.distanceTo(end)
+    val chordLengthIn: Double get() = start.distanceTo(end)
+    val isCurved: Boolean get() = abs(curveHeightIn) >= 0.25 && chordLengthIn >= 1.0
+
+    val chordMidpoint: Point2D get() = Point2D((start.x + end.x) / 2.0, (start.y + end.y) / 2.0)
+
+    /** Unit normal perpendicular to start -> end: points UP for a left-to-right horizontal bar. */
+    val chordNormal: Point2D
+        get() {
+            val c = chordLengthIn
+            if (c < 1e-6) return Point2D(0.0, 1.0)
+            val dx = (end.x - start.x) / c
+            val dy = (end.y - start.y) / c
+            return Point2D(-dy, dx)
+        }
+
+    /** Crown / peak point of the circular arc (equals midpoint when straight). */
+    val arcApex: Point2D
+        get() = if (!isCurved) chordMidpoint else chordMidpoint + chordNormal * curveHeightIn
+
+    /** Exact arc radius for curved bars, null when straight. */
+    val arcRadiusIn: Double?
+        get() {
+            if (!isCurved) return null
+            val c = chordLengthIn
+            val s = abs(curveHeightIn)
+            return ((c * c) / 4.0 + s * s) / (2.0 * s)
+        }
+
+    /** Exact circular-arc length in inches (or straight length if uncurved). */
+    val lengthIn: Double
+        get() {
+            val c = chordLengthIn
+            if (!isCurved) return c
+            val s = abs(curveHeightIn)
+            val r = ((c * c) / 4.0 + s * s) / (2.0 * s)
+            val halfAngle = atan2(c / 2.0, r - s) // handles gentle, semicircle & deep arches
+            return 2.0 * r * halfAngle
+        }
+
     val lengthFt: Double get() = lengthIn / 12.0
-    val midpoint: Point2D get() = Point2D((start.x + end.x) / 2.0, (start.y + end.y) / 2.0)
+
+    /** Used by OSNAP MID and dimension callout placement (sits at the arch apex when curved). */
+    val midpoint: Point2D get() = arcApex
+
+    /** Samples polyline points along the exact circular arc (or [start, end] if straight). */
+    fun samplePoints(segments: Int = 28): List<Point2D> {
+        if (!isCurved || segments < 2) return listOf(start, end)
+        val c = chordLengthIn
+        val s = abs(curveHeightIn)
+        val sign = if (curveHeightIn >= 0) 1.0 else -1.0
+        val r = ((c * c) / 4.0 + s * s) / (2.0 * s)
+        val mid = chordMidpoint
+        val n = chordNormal
+        // Center lies along normal from chord midpoint by sign * (s - R)
+        val center = mid + n * (sign * (s - r))
+        val aStart = atan2(start.y - center.y, start.x - center.x)
+        val aEnd = atan2(end.y - center.y, end.x - center.x)
+        var sweep = aEnd - aStart
+        // Choose sweep direction so the midpoint angle passes through the apex!
+        val apex = mid + n * curveHeightIn
+        val aApex = atan2(apex.y - center.y, apex.x - center.x)
+        fun norm(a: Double): Double {
+            var res = a % (2.0 * PI)
+            if (res < 0) res += 2.0 * PI
+            return res
+        }
+        val sweepCCW = norm(aEnd - aStart)
+        val apexCCW = norm(aApex - aStart)
+        sweep = if (apexCCW <= sweepCCW) sweepCCW else sweepCCW - 2.0 * PI
+
+        return List(segments + 1) { i ->
+            val t = i.toDouble() / segments.toDouble()
+            val ang = aStart + sweep * t
+            Point2D(center.x + r * cos(ang), center.y + r * sin(ang))
+        }
+    }
+
+    /** Bounding sample points (includes arc apex / curve points so bounds reflect true arch height). */
+    val geometryPoints: List<Point2D>
+        get() = if (isCurved) samplePoints(16) else listOf(start, end)
 
     val ftPart: Int get() = floor((lengthIn + 1e-4) / 12.0).toInt()
     val inPart: Double
@@ -58,27 +142,47 @@ data class CadBar(
             return deg
         }
 
-    val isHorizontal: Boolean get() = abs(end.y - start.y) <= 0.25 && abs(end.x - start.x) > 0.25
-    val isVertical: Boolean get() = abs(end.x - start.x) <= 0.25 && abs(end.y - start.y) > 0.25
+    val isHorizontal: Boolean get() = !isCurved && abs(end.y - start.y) <= 0.25 && abs(end.x - start.x) > 0.25
+    val isVertical: Boolean get() = !isCurved && abs(end.x - start.x) <= 0.25 && abs(end.y - start.y) > 0.25
 
     val orientationName: String
         get() = label ?: when {
+            isCurved -> "Arch / Curve"
             isHorizontal -> "Horizontal"
             isVertical -> "Vertical"
             else -> "Angled"
         }
 }
 
-enum class CadTool { LINE, SELECT, PAN }
+enum class CadTool { LINE, ARC, SELECT, PAN }
 
 enum class SnapType { NONE, GRID, ENDPOINT, MIDPOINT, INTERSECTION, ON_BAR }
 
 enum class JointKind { OPEN, CORNER, JUNCTION }
 
+enum class OffsetDirection(val label: String) {
+    BELOW("↓ Below"),
+    ABOVE("↑ Above"),
+    LEFT("← Left"),
+    RIGHT("→ Right"),
+}
+
 data class TrackingGuide(
     val from: Point2D,
     val to: Point2D,
     val axisLabel: String, // "H" or "V"
+)
+
+/**
+ * Perpendicular distance / clear-spacing guide shown between parallel bars
+ * or live from the drafting cursor to the nearest horizontal/vertical bar.
+ */
+data class SpacingGuide(
+    val from: Point2D,
+    val to: Point2D,
+    val distanceIn: Double,
+    val isVerticalGap: Boolean, // true = vertical gap between horizontal lines
+    val isLive: Boolean = false,
 )
 
 data class SnapResult(
@@ -121,6 +225,9 @@ enum class FrameTemplateType(val label: String) {
     WINDOW_1BAR("Win 1-Bar"),
     WINDOW_2BAR("Win 2-Bar"),
     VENT_CROSS("Vent Grid"),
+    ARCH_DOOR("Arch Door"),
+    HALF_ROUND_DOOR("Round Door"),
+    ARCH_WINDOW("Arch Win"),
 }
 
 data class WoodSectionPreset(
@@ -141,10 +248,17 @@ data class WoodProduct(
     val openSingleCalc: Boolean,
 )
 
-data class ShopPhoto(
-    val assetPath: String,
-    val caption: String,
+/**
+ * Lightweight vector design entry in the Catalogue (zero photo assets needed).
+ */
+data class CatalogDesign(
+    val id: String,
+    val name: String,
     val category: String,
+    val widthIn: Double,
+    val breadthIn: Double,
+    val bars: List<CadBar>,
+    val isBuiltIn: Boolean = false,
 )
 
 data class QuotationItem(
@@ -173,7 +287,7 @@ data class QuotationMeta(
     val customerAddress: String = "",
 )
 
-enum class AppScreen { HOME, DRAW, QUOTE, PHOTOS, MAP }
+enum class AppScreen { HOME, DRAW, QUOTE, CATALOGUE, MAP }
 
 fun fmtDim(v: Double): String {
     val r = (v * 100.0).roundToInt() / 100.0

@@ -25,13 +25,17 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.CallSplit
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FitScreen
+import androidx.compose.material.icons.outlined.Flip
 import androidx.compose.material.icons.outlined.Grid4x4
+import androidx.compose.material.icons.outlined.Height
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.LinearScale
 import androidx.compose.material.icons.outlined.Link
@@ -40,6 +44,7 @@ import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.PanTool
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.RoundedCorner
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material.icons.outlined.Timeline
@@ -65,7 +70,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +89,7 @@ import com.sakhuwood.app.data.CommonWoodSections
 import com.sakhuwood.app.model.CadBar
 import com.sakhuwood.app.model.CadTool
 import com.sakhuwood.app.model.FrameTemplateType
+import com.sakhuwood.app.model.OffsetDirection
 import com.sakhuwood.app.model.Point2D
 import com.sakhuwood.app.model.SnapType
 import com.sakhuwood.app.model.fmtDim
@@ -115,9 +123,11 @@ fun DrawScreen(
 
     var cursorHud by remember { mutableStateOf<LiveCursorHud?>(null) }
     var editingBarId by remember { mutableStateOf<String?>(null) }
+    var offsettingBarId by remember { mutableStateOf<String?>(null) }
     var showTemplatesSheet by remember { mutableStateOf(false) }
     var showSpecsSheet by remember { mutableStateOf(false) }
     var showQuickAddSheet by remember { mutableStateOf(false) }
+    var showSaveCatalogDialog by remember { mutableStateOf(false) }
     var directLengthReq by remember { mutableStateOf<Pair<Point2D, Point2D>?>(null) }
 
     Column(
@@ -190,6 +200,24 @@ fun DrawScreen(
                 Spacer(Modifier.width(6.dp))
                 Surface(
                     shape = RoundedCornerShape(10.dp),
+                    color = AppColors.Warm,
+                    border = BorderStroke(1.dp, AppColors.Border),
+                    onClick = { showSaveCatalogDialog = true },
+                    enabled = cad.bars.isNotEmpty(),
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Outlined.BookmarkAdd,
+                            contentDescription = "Save to Catalogue",
+                            tint = if (cad.bars.isNotEmpty()) AppColors.WoodDark else AppColors.Muted.copy(alpha = 0.4f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(5.dp))
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
                     color = AppColors.WoodDark,
                     onClick = onOpenQuote,
                 ) {
@@ -225,11 +253,12 @@ fun DrawScreen(
                 cad = cad,
                 modifier = Modifier.fillMaxSize(),
                 onSetAnchor = { vm.setChainAnchor(it) },
-                onAddBar = { s, e, closed -> vm.addDrawnBar(s, e, closed) },
+                onAddBar = { s, e, closed, curveH -> vm.addDrawnBar(s, e, closed, curveH) },
                 onSelectBar = { vm.selectBar(it) },
                 onOpenBarEditor = { editingBarId = it },
                 onBeginGripDrag = { vm.snapshotUndoBeforeGripDrag() },
                 onMoveGripLive = { id, start, pt -> vm.moveBarEndpointLive(id, start, pt) },
+                onCurveGripLive = { id, h -> vm.setBarCurveHeightLive(id, h) },
                 onHudUpdate = { cursorHud = it },
                 onRequestDirectLength = { s, d -> directLengthReq = s to d },
             )
@@ -288,21 +317,32 @@ fun DrawScreen(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = "X ${formatFeetInches(hud.worldPt.x)}  Y ${formatFeetInches(hud.worldPt.y)}",
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                            )
-                            Spacer(Modifier.width(7.dp))
-                            Text(
-                                text = snapName,
-                                fontSize = 9.5.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Black,
-                                color = if (hud.isConnectedSnap) Color(0xFF86EFAC) else AppColors.Peach,
-                            )
+                            val customLbl = hud.customLabel
+                            if (customLbl != null) {
+                                Text(
+                                    text = customLbl,
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Black,
+                                    color = Color(0xFF7DD3FC),
+                                )
+                            } else {
+                                Text(
+                                    text = "X ${formatFeetInches(hud.worldPt.x)}  Y ${formatFeetInches(hud.worldPt.y)}",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                )
+                                Spacer(Modifier.width(7.dp))
+                                Text(
+                                    text = snapName,
+                                    fontSize = 9.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Black,
+                                    color = if (hud.isConnectedSnap) Color(0xFF86EFAC) else AppColors.Peach,
+                                )
+                            }
                         }
                     }
                 }
@@ -319,6 +359,7 @@ fun DrawScreen(
                 CadRailIcon(Icons.Outlined.Straighten, "90°", cad.orthoLock) { vm.toggleOrtho() }
                 CadRailIcon(Icons.Outlined.MyLocation, "SNAP", cad.osnapEnabled) { vm.toggleOsnap() }
                 CadRailIcon(Icons.Outlined.Grid4x4, "${fmtDim(cad.gridStepIn)}\"", cad.gridSnapEnabled) { vm.cycleGridStep() }
+                CadRailIcon(Icons.Outlined.Height, "DIM", cad.showSpacingGuides) { vm.toggleSpacingGuides() }
                 CadRailIcon(Icons.Outlined.Link, "CHAIN", cad.chainMode) { vm.toggleChainMode() }
                 CadRailIcon(Icons.Outlined.Layers, "3D", cad.showRealThickness) { vm.toggleRealThickness() }
                 CadRailIcon(Icons.AutoMirrored.Filled.Undo, "UNDO", false, enabled = cad.canUndo) { vm.undo() }
@@ -327,7 +368,7 @@ fun DrawScreen(
 
             // Active chain bar helper pill (bottom-center inside canvas): Finish Chain OR Enter Exact Length!
             val anchor = cad.chainAnchor
-            if (anchor != null && cad.activeTool == CadTool.LINE) {
+            if (anchor != null && (cad.activeTool == CadTool.LINE || cad.activeTool == CadTool.ARC)) {
                 Surface(
                     color = AppColors.CadPreview,
                     shape = RoundedCornerShape(99.dp),
@@ -342,7 +383,11 @@ fun DrawScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "Chain from (${formatFeetInches(anchor.x)}, ${formatFeetInches(anchor.y)})",
+                            text = if (cad.activeTool == CadTool.ARC) {
+                                "Tap end point for Curve"
+                            } else {
+                                "Chain (${formatFeetInches(anchor.x)}, ${formatFeetInches(anchor.y)})"
+                            },
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
@@ -393,22 +438,35 @@ fun DrawScreen(
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
                             Text(
-                                text = "${sel.orientationName}: ${formatBarLength(sel)}",
-                                fontSize = 11.sp,
+                                text = "${if (sel.isCurved) "⌒ " else ""}${sel.orientationName}: ${formatBarLength(sel)}",
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = AppColors.Peach,
                             )
+                            Surface(
+                                color = AppColors.CadSnapInt,
+                                shape = RoundedCornerShape(99.dp),
+                                onClick = { offsettingBarId = sel.id },
+                            ) {
+                                Text(
+                                    text = "Offset",
+                                    fontSize = 10.2.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
                             Surface(
                                 color = AppColors.Accent,
                                 shape = RoundedCornerShape(99.dp),
                                 onClick = { editingBarId = sel.id },
                             ) {
                                 Text(
-                                    text = "Edit Size",
-                                    fontSize = 10.5.sp,
+                                    text = "Edit / Curve",
+                                    fontSize = 10.2.sp,
                                     fontWeight = FontWeight.Black,
                                     color = Color.White,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -450,6 +508,13 @@ fun DrawScreen(
                 ) { vm.setTool(CadTool.LINE) }
 
                 DockToolBtn(
+                    icon = Icons.Outlined.RoundedCorner,
+                    label = "Curve",
+                    active = cad.activeTool == CadTool.ARC,
+                    modifier = Modifier.weight(1f),
+                ) { vm.setTool(CadTool.ARC) }
+
+                DockToolBtn(
                     icon = Icons.Outlined.OpenWith,
                     label = "Select",
                     active = cad.activeTool == CadTool.SELECT,
@@ -465,17 +530,10 @@ fun DrawScreen(
 
                 DockToolBtn(
                     icon = Icons.Outlined.Add,
-                    label = "Piece",
+                    label = "More",
                     active = false,
                     modifier = Modifier.weight(1f),
                 ) { showQuickAddSheet = true }
-
-                DockToolBtn(
-                    icon = Icons.Outlined.Calculate,
-                    label = "Single",
-                    active = false,
-                    modifier = Modifier.weight(1f),
-                ) { vm.openSingleCalcModal() }
 
                 PillButton(
                     label = "Save",
@@ -504,6 +562,13 @@ fun DrawScreen(
                 vm.resizeBar(barToEdit.id, inches, stretch)
                 editingBarId = null
             },
+            onApplyCurve = { curveH ->
+                vm.setBarCurveHeight(barToEdit.id, curveH)
+            },
+            onOpenOffset = {
+                editingBarId = null
+                offsettingBarId = barToEdit.id
+            },
             onSplit = {
                 vm.splitBar(barToEdit.id)
                 editingBarId = null
@@ -512,6 +577,30 @@ fun DrawScreen(
                 vm.deleteBar(barToEdit.id)
                 editingBarId = null
             },
+        )
+    }
+
+    val barToOffset = offsettingBarId?.let { id -> cad.bars.firstOrNull { it.id == id } }
+    if (barToOffset != null) {
+        OffsetBarSheet(
+            bar = barToOffset,
+            onApply = { dir, distIn ->
+                vm.offsetBar(barToOffset.id, dir, distIn)
+                offsettingBarId = null
+            },
+            onDismiss = { offsettingBarId = null },
+        )
+    }
+
+    if (showSaveCatalogDialog) {
+        SaveToCatalogDialog(
+            defaultName = cad.frameTitle,
+            defaultCategory = if (cad.bars.any { it.isCurved }) "Curves" else "Custom",
+            onSave = { name, category ->
+                vm.saveCurrentFrameToCatalog(name, category)
+                showSaveCatalogDialog = false
+            },
+            onDismiss = { showSaveCatalogDialog = false },
         )
     }
 
@@ -534,6 +623,10 @@ fun DrawScreen(
                 vm.updateFrameSpecs(w, b, q, name)
                 showSpecsSheet = false
             },
+            onSaveToCatalog = { name ->
+                vm.saveCurrentFrameToCatalog(name)
+                showSpecsSheet = false
+            },
             onDismiss = { showSpecsSheet = false },
         )
     }
@@ -543,6 +636,14 @@ fun DrawScreen(
             onAdd = { kind ->
                 vm.quickAddMember(kind)
                 showQuickAddSheet = false
+            },
+            onSingleCalc = {
+                showQuickAddSheet = false
+                vm.openSingleCalcModal()
+            },
+            onSaveToCatalog = {
+                showQuickAddSheet = false
+                showSaveCatalogDialog = true
             },
             onClearAll = {
                 vm.loadTemplate(FrameTemplateType.BLANK)
@@ -700,6 +801,8 @@ private fun BarDimensionSheet(
     endConnected: Boolean,
     onDismiss: () -> Unit,
     onApplyLength: (Double, Boolean) -> Unit,
+    onApplyCurve: (Double) -> Unit,
+    onOpenOffset: () -> Unit,
     onSplit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -707,8 +810,10 @@ private fun BarDimensionSheet(
     var ftTxt by remember(bar.id) { mutableStateOf(initFt.toString()) }
     var inTxt by remember(bar.id) { mutableStateOf(fmtDim(initIn)) }
     var stretchConnected by remember { mutableStateOf(true) }
+    var curveRiseIn by remember(bar.id, bar.curveHeightIn) { mutableStateOf(bar.curveHeightIn) }
 
     val totalIn = max(1.0, (ftTxt.toIntOrNull() ?: 0) * 12.0 + CadMath.parseDoubleOr(inTxt, 0.0))
+    val previewCurved = bar.copy(curveHeightIn = curveRiseIn)
 
     fun adjustBy(deltaIn: Double) {
         val next = max(1.0, totalIn + deltaIn)
@@ -727,13 +832,13 @@ private fun BarDimensionSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Piece #$barIndex — ${bar.orientationName}",
-                        fontSize = 17.sp,
+                        fontSize = 16.5.sp,
                         fontWeight = FontWeight.Black,
                         color = AppColors.WoodDark,
                     )
@@ -753,11 +858,104 @@ private fun BarDimensionSheet(
                     }
                 }
                 Text(
-                    text = formatFeetInches(totalIn),
-                    fontSize = 20.sp,
+                    text = formatFeetInches(if (kotlin.math.abs(curveRiseIn) >= 0.25) previewCurved.lengthIn else totalIn),
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Black,
                     color = AppColors.Accent,
                 )
+            }
+
+            // ---- Curve / Arch Controls ----
+            Surface(
+                color = AppColors.WarmCard,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, AppColors.Border),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.RoundedCorner, null, tint = AppColors.CadSnapMid, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = if (kotlin.math.abs(curveRiseIn) < 0.25) "Curve / Arch: Straight"
+                            else "Curve / Arch: ${formatFeetInches(kotlin.math.abs(curveRiseIn))} Rise",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = AppColors.WoodDark,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (kotlin.math.abs(curveRiseIn) >= 0.25) {
+                            Surface(
+                                color = Color.White,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, AppColors.Border),
+                                onClick = {
+                                    curveRiseIn = -curveRiseIn
+                                    onApplyCurve(curveRiseIn)
+                                },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Outlined.Flip, null, tint = AppColors.CadSnapMid, modifier = Modifier.size(13.dp))
+                                    Spacer(Modifier.width(3.dp))
+                                    Text("Flip", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = AppColors.CadSnapMid)
+                                }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                        val sign = if (curveRiseIn < 0) -1.0 else if (bar.end.x < bar.start.x - 0.5 && kotlin.math.abs(bar.end.y - bar.start.y) < 1.0) -1.0 else 1.0
+                        val semi = (bar.chordLengthIn / 2.0).roundToInt().toDouble().coerceAtLeast(3.0)
+                        val curvePresets = listOf(
+                            "Flat" to 0.0,
+                            "6\"" to 6.0 * sign,
+                            "1'-0\"" to 12.0 * sign,
+                            "Round" to semi * sign,
+                        )
+                        curvePresets.forEach { (lbl, valIn) ->
+                            val sel = kotlin.math.abs(curveRiseIn - valIn) < 0.4
+                            Surface(
+                                color = if (sel) AppColors.CadSnapMid else Color.White,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (sel) AppColors.CadSnapMid else AppColors.Border),
+                                onClick = {
+                                    curveRiseIn = valIn
+                                    onApplyCurve(valIn)
+                                },
+                                modifier = Modifier.weight(1f).height(32.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(lbl, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = if (sel) Color.White else AppColors.WoodDark)
+                                }
+                            }
+                        }
+                        Surface(
+                            color = Color.White,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, AppColors.Border),
+                            onClick = {
+                                curveRiseIn -= 2.0
+                                onApplyCurve(curveRiseIn)
+                            },
+                            modifier = Modifier.size(width = 34.dp, height = 32.dp),
+                        ) { Box(contentAlignment = Alignment.Center) { Text("-2\"", fontSize = 10.sp, fontWeight = FontWeight.Black, color = AppColors.WoodDark) } }
+                        Surface(
+                            color = Color.White,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, AppColors.Border),
+                            onClick = {
+                                curveRiseIn += 2.0
+                                onApplyCurve(curveRiseIn)
+                            },
+                            modifier = Modifier.size(width = 34.dp, height = 32.dp),
+                        ) { Box(contentAlignment = Alignment.Center) { Text("+2\"", fontSize = 10.sp, fontWeight = FontWeight.Black, color = AppColors.WoodDark) } }
+                    }
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -784,7 +982,7 @@ private fun BarDimensionSheet(
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, AppColors.Border),
                         onClick = { adjustBy(step.first) },
-                        modifier = Modifier.weight(1f).height(36.dp),
+                        modifier = Modifier.weight(1f).height(34.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(step.second, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, color = AppColors.WoodDark)
@@ -810,7 +1008,7 @@ private fun BarDimensionSheet(
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = AppColors.WoodDark,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }
                 }
@@ -821,8 +1019,8 @@ private fun BarDimensionSheet(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Stretch Connected Bars", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = AppColors.Ink)
-                    Text("Keeps frame corners locked & real-scaled", fontSize = 10.5.sp, color = AppColors.Muted)
+                    Text("Stretch Connected Bars", fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp, color = AppColors.Ink)
+                    Text("Keeps frame corners locked & real-scaled", fontSize = 10.sp, color = AppColors.Muted)
                 }
                 Switch(
                     checked = stretchConnected,
@@ -831,32 +1029,226 @@ private fun BarDimensionSheet(
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                PillButton(
+                    label = "Offset Copy",
+                    icon = Icons.Outlined.ContentCopy,
+                    background = Color(0xFFECFDF5),
+                    foreground = AppColors.CadSnapInt,
+                    borderColor = AppColors.CadSnapInt.copy(alpha = 0.4f),
+                    fontSize = 11.5f,
+                    onClick = onOpenOffset,
+                    modifier = Modifier.weight(1.25f),
+                )
                 PillButton(
                     label = "Split",
                     icon = Icons.Outlined.CallSplit,
                     background = AppColors.Bg,
                     foreground = AppColors.WoodDark,
                     borderColor = AppColors.Border,
+                    fontSize = 11.5f,
                     onClick = onSplit,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(0.85f),
                 )
                 PillButton(
                     label = "Delete",
                     icon = Icons.Outlined.DeleteOutline,
                     background = Color(0xFFFEE2E2),
                     foreground = AppColors.Danger,
+                    fontSize = 11.5f,
                     onClick = onDelete,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(0.9f),
                 )
                 PillButton(
                     label = "Apply",
                     icon = Icons.Outlined.Check,
                     background = AppColors.Accent,
+                    fontSize = 11.8f,
                     onClick = { onApplyLength(totalIn, stretchConnected) },
-                    modifier = Modifier.weight(1.4f),
+                    modifier = Modifier.weight(1.05f),
                 )
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OffsetBarSheet(
+    bar: CadBar,
+    onApply: (OffsetDirection, Double) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val isHoriz = bar.isHorizontal || kotlin.math.abs(bar.end.x - bar.start.x) >= kotlin.math.abs(bar.end.y - bar.start.y)
+    var dir by remember(bar.id) { mutableStateOf(if (isHoriz) OffsetDirection.BELOW else OffsetDirection.RIGHT) }
+    var ftTxt by remember(bar.id) { mutableStateOf("2") }
+    var inTxt by remember(bar.id) { mutableStateOf("6") }
+
+    val distIn = max(0.5, (ftTxt.toIntOrNull() ?: 0) * 12.0 + CadMath.parseDoubleOr(inTxt, 0.0))
+
+    val coordSummary = when (dir) {
+        OffsetDirection.BELOW -> "Y = ${formatFeetInches(bar.start.y - distIn)} (${formatFeetInches(distIn)} below Y = ${formatFeetInches(bar.start.y)})"
+        OffsetDirection.ABOVE -> "Y = ${formatFeetInches(bar.start.y + distIn)} (${formatFeetInches(distIn)} above Y = ${formatFeetInches(bar.start.y)})"
+        OffsetDirection.LEFT -> "X = ${formatFeetInches(bar.start.x - distIn)} (${formatFeetInches(distIn)} left of X = ${formatFeetInches(bar.start.x)})"
+        OffsetDirection.RIGHT -> "X = ${formatFeetInches(bar.start.x + distIn)} (${formatFeetInches(distIn)} right of X = ${formatFeetInches(bar.start.x)})"
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color.White,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "Place Parallel Line at Exact Distance",
+                fontSize = 16.5.sp,
+                fontWeight = FontWeight.Black,
+                color = AppColors.WoodDark,
+            )
+            Text(
+                "Copy \"${bar.orientationName}\" parallel — exact gap from this line.",
+                fontSize = 11.5.sp,
+                color = AppColors.Muted,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                val options = if (isHoriz) {
+                    listOf(OffsetDirection.BELOW, OffsetDirection.ABOVE, OffsetDirection.LEFT, OffsetDirection.RIGHT)
+                } else {
+                    listOf(OffsetDirection.RIGHT, OffsetDirection.LEFT, OffsetDirection.BELOW, OffsetDirection.ABOVE)
+                }
+                options.forEach { d ->
+                    val sel = d == dir
+                    Surface(
+                        color = if (sel) AppColors.CadSnapInt else AppColors.Bg,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (sel) AppColors.CadSnapInt else AppColors.Border),
+                        onClick = { dir = d },
+                        modifier = Modifier.weight(1f).height(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                d.label,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (sel) Color.White else AppColors.WoodDark,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CompactNumberField(ftTxt, { ftTxt = it }, "Feet (ft)", Modifier.weight(1f), integer = true)
+                CompactNumberField(inTxt, { inTxt = it }, "Inches (in)", Modifier.weight(1f))
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val presets = listOf(6 to "6\"", 12 to "1'-0\"", 18 to "1'-6\"", 24 to "2'-0\"", 30 to "2'-6\"", 36 to "3'-0\"", 42 to "3'-6\"", 48 to "4'-0\"")
+                items(presets) { (inches, lbl) ->
+                    val sel = kotlin.math.abs(distIn - inches) < 0.2
+                    Surface(
+                        color = if (sel) AppColors.WoodDark else AppColors.Warm,
+                        shape = RoundedCornerShape(99.dp),
+                        onClick = {
+                            ftTxt = (inches / 12).toString()
+                            inTxt = (inches % 12).toString()
+                        },
+                    ) {
+                        Text(
+                            lbl,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (sel) AppColors.Peach else AppColors.WoodDark,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+            Surface(
+                color = Color(0xFFF0FDFA),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, AppColors.CadSnapInt.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "New bar at $coordSummary",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AppColors.CadSnapInt,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                )
+            }
+            PillButton(
+                label = "Place Line ${formatFeetInches(distIn)} ${dir.label}",
+                icon = Icons.Outlined.Check,
+                background = AppColors.CadSnapInt,
+                height = 46.dp,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onApply(dir, distIn) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SaveToCatalogDialog(
+    defaultName: String,
+    defaultCategory: String = "Custom",
+    onSave: (name: String, category: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var nameTxt by remember { mutableStateOf(defaultName) }
+    var category by remember { mutableStateOf(defaultCategory) }
+    val categories = listOf("Custom", "Doors", "Curves", "Windows", "Vents")
+
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Add to Design Catalogue", fontSize = 17.sp, fontWeight = FontWeight.Black, color = AppColors.WoodDark)
+            OutlinedTextField(
+                value = nameTxt,
+                onValueChange = { nameTxt = it },
+                label = { Text("Design Name") },
+                singleLine = true,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(categories) { cat ->
+                    val sel = category == cat
+                    Surface(
+                        color = if (sel) AppColors.WoodDark else AppColors.Warm,
+                        shape = RoundedCornerShape(99.dp),
+                        onClick = { category = cat },
+                    ) {
+                        Text(
+                            cat,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (sel) AppColors.Peach else AppColors.WoodDark,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+            PillButton(
+                label = "Save Design",
+                icon = Icons.Outlined.BookmarkAdd,
+                height = 46.dp,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onSave(nameTxt, category) },
+            )
         }
     }
 }
@@ -901,9 +1293,9 @@ private fun TemplatesSheet(
                             ) {
                                 Canvas(modifier = Modifier.size(44.dp)) {
                                     if (spec.bars.isEmpty()) {
-                                        drawRect(AppColors.Border, style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
+                                        drawRect(AppColors.Border, style = Stroke(2f))
                                     } else {
-                                        val pts = spec.bars.flatMap { listOf(it.start, it.end) }
+                                        val pts = spec.bars.flatMap { it.geometryPoints }
                                         val (minP, maxP, _) = CadMath.boundsOf(pts)
                                         val sw = max(12.0, maxP.x - minP.x).toFloat()
                                         val sh = max(12.0, maxP.y - minP.y).toFloat()
@@ -911,13 +1303,14 @@ private fun TemplatesSheet(
                                         val cx = (minP.x + maxP.x) / 2.0
                                         val cy = (minP.y + maxP.y) / 2.0
                                         for (b in spec.bars) {
-                                            drawLine(
-                                                color = AppColors.WoodDark,
-                                                start = Offset(size.width / 2f + ((b.start.x - cx) * sc).toFloat(), size.height / 2f - ((b.start.y - cy) * sc).toFloat()),
-                                                end = Offset(size.width / 2f + ((b.end.x - cx) * sc).toFloat(), size.height / 2f - ((b.end.y - cy) * sc).toFloat()),
-                                                strokeWidth = 4.5f,
-                                                cap = StrokeCap.Square,
-                                            )
+                                            val sampled = b.samplePoints(if (b.isCurved) 18 else 2)
+                                            val path = Path()
+                                            sampled.forEachIndexed { idx, pt ->
+                                                val sx = size.width / 2f + ((pt.x - cx) * sc).toFloat()
+                                                val sy = size.height / 2f - ((pt.y - cy) * sc).toFloat()
+                                                if (idx == 0) path.moveTo(sx, sy) else path.lineTo(sx, sy)
+                                            }
+                                            drawPath(path, AppColors.WoodDark, style = Stroke(width = 4.2f, cap = StrokeCap.Square))
                                         }
                                     }
                                 }
@@ -938,6 +1331,7 @@ private fun TemplatesSheet(
 private fun FrameSpecsSheet(
     state: AppUiState,
     onApply: (widthIn: Double, breadthIn: Double, qty: Int, rate: Double, name: String) -> Unit,
+    onSaveToCatalog: (name: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val cad = state.cad
@@ -1036,13 +1430,25 @@ private fun FrameSpecsSheet(
                 }
             }
 
-            PillButton(
-                label = "Apply Specifications",
-                icon = Icons.Outlined.Check,
-                height = 46.dp,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { onApply(w, b, q, r, nameTxt) },
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                PillButton(
+                    label = "To Catalogue",
+                    icon = Icons.Outlined.BookmarkAdd,
+                    background = AppColors.Warm,
+                    foreground = AppColors.WoodDark,
+                    borderColor = AppColors.Border,
+                    height = 46.dp,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSaveToCatalog(nameTxt) },
+                )
+                PillButton(
+                    label = "Apply Specs",
+                    icon = Icons.Outlined.Check,
+                    height = 46.dp,
+                    modifier = Modifier.weight(1.2f),
+                    onClick = { onApply(w, b, q, r, nameTxt) },
+                )
+            }
         }
     }
 }
@@ -1051,6 +1457,8 @@ private fun FrameSpecsSheet(
 @Composable
 private fun QuickAddMemberSheet(
     onAdd: (String) -> Unit,
+    onSingleCalc: () -> Unit,
+    onSaveToCatalog: () -> Unit,
     onClearAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1065,15 +1473,20 @@ private fun QuickAddMemberSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Quick Add Frame Member", fontSize = 16.sp, fontWeight = FontWeight.Black, color = AppColors.WoodDark)
+            Text("Quick Add & Drawing Actions", fontSize = 16.sp, fontWeight = FontWeight.Black, color = AppColors.WoodDark)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton(label = "Center Vertical", icon = Icons.Outlined.Add, background = AppColors.WoodDark, modifier = Modifier.weight(1f), onClick = { onAdd("vertical") })
                 PillButton(label = "Cross Horizontal", icon = Icons.Outlined.Add, background = AppColors.WoodMid, modifier = Modifier.weight(1f), onClick = { onAdd("horizontal") })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(label = "Top Arch Curve", icon = Icons.Outlined.RoundedCorner, background = AppColors.CadSnapMid, modifier = Modifier.weight(1f), onClick = { onAdd("arch") })
                 PillButton(label = "Extra Side Post", icon = Icons.Outlined.Add, background = AppColors.Bg, foreground = AppColors.WoodDark, borderColor = AppColors.Border, modifier = Modifier.weight(1f), onClick = { onAdd("side") })
-                PillButton(label = "Clear Canvas", icon = Icons.Outlined.DeleteOutline, background = Color(0xFFFEE2E2), foreground = AppColors.Danger, modifier = Modifier.weight(1f), onClick = onClearAll)
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(label = "Save to Catalogue", icon = Icons.Outlined.BookmarkAdd, background = AppColors.Warm, foreground = AppColors.WoodDark, borderColor = AppColors.Border, modifier = Modifier.weight(1f), onClick = onSaveToCatalog)
+                PillButton(label = "Single Wood Calc", icon = Icons.Outlined.Calculate, background = Color(0xFFECFDF5), foreground = AppColors.CadSnapInt, borderColor = AppColors.CadSnapInt.copy(alpha = 0.35f), modifier = Modifier.weight(1f), onClick = onSingleCalc)
+            }
+            PillButton(label = "Clear Canvas", icon = Icons.Outlined.DeleteOutline, background = Color(0xFFFEE2E2), foreground = AppColors.Danger, modifier = Modifier.fillMaxWidth(), onClick = onClearAll)
         }
     }
 }

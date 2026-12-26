@@ -1,5 +1,6 @@
 package com.sakhuwood.app.cad
 
+import com.sakhuwood.app.model.CadBar
 import com.sakhuwood.app.model.Point2D
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -8,6 +9,22 @@ import kotlin.math.min
 import kotlin.math.round
 
 object CadMath {
+
+    /** Distance from point [p] to a [CadBar] (handles both straight and curved circular-arc bars). */
+    fun projectOntoBar(p: Point2D, bar: CadBar): Pair<Point2D, Double> {
+        if (!bar.isCurved) return projectOntoSegment(p, bar.start, bar.end)
+        val pts = bar.samplePoints(28)
+        var bestPt = pts.first()
+        var bestDist = Double.POSITIVE_INFINITY
+        for (i in 0 until pts.size - 1) {
+            val (proj, d) = projectOntoSegment(p, pts[i], pts[i + 1])
+            if (d < bestDist) {
+                bestDist = d
+                bestPt = proj
+            }
+        }
+        return bestPt to bestDist
+    }
 
     /** Distance from point [p] to line segment [a]-[b], plus the closest point on the segment. */
     fun projectOntoSegment(p: Point2D, a: Point2D, b: Point2D): Pair<Point2D, Double> {

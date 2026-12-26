@@ -6,17 +6,18 @@ import com.sakhuwood.app.cad.CadEngine
 import com.sakhuwood.app.cad.TimberCalculation
 import com.sakhuwood.app.cad.calculateTimberPrice
 import com.sakhuwood.app.cad.round2
+import com.sakhuwood.app.data.CatalogStore
 import com.sakhuwood.app.data.ShopInfo
-import com.sakhuwood.app.data.loadShopPhotos
 import com.sakhuwood.app.model.AppScreen
 import com.sakhuwood.app.model.CadBar
 import com.sakhuwood.app.model.CadTool
+import com.sakhuwood.app.model.CatalogDesign
 import com.sakhuwood.app.model.ConnectivityInfo
 import com.sakhuwood.app.model.FrameTemplateType
+import com.sakhuwood.app.model.OffsetDirection
 import com.sakhuwood.app.model.Point2D
 import com.sakhuwood.app.model.QuotationItem
 import com.sakhuwood.app.model.QuotationMeta
-import com.sakhuwood.app.model.ShopPhoto
 import com.sakhuwood.app.model.fmtDim
 import com.sakhuwood.app.model.formatFeetInches
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +47,7 @@ data class CadWorkspaceState(
     val gridStepIn: Double = 3.0,
     val chainMode: Boolean = true,
     val showRealThickness: Boolean = true,
+    val showSpacingGuides: Boolean = true,
     val userInteracted: Boolean = false,
     val fitTrigger: Int = 0,
     val frameNameOverride: String? = null,
@@ -67,10 +69,13 @@ data class AppUiState(
     val savedItems: List<QuotationItem> = emptyList(),
     val showLiveInQuote: Boolean = false,
     val meta: QuotationMeta = QuotationMeta(date = todayString()),
-    val photos: List<ShopPhoto> = emptyList(),
+    val customDesigns: List<CatalogDesign> = emptyList(),
+    val builtInDesigns: List<CatalogDesign> = CatalogStore.builtInDesigns(),
     val showSingleCalcOnDraw: Boolean = false,
     val toastMessage: String? = null,
 ) {
+    val allCatalogDesigns: List<CatalogDesign> get() = customDesigns + builtInDesigns
+
     val liveCalc: TimberCalculation
         get() = calculateTimberPrice(
             lengthFt = cad.totalLengthFt,
@@ -128,7 +133,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 breadthIn = 3.0,
                 fitTrigger = 1,
             ),
-            photos = loadShopPhotos(application.applicationContext),
+            customDesigns = CatalogStore.loadCustomDesigns(application.applicationContext),
         )
     )
     val state: StateFlow<AppUiState> = _state.asStateFlow()
@@ -222,7 +227,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             s.copy(
                 cad = s.cad.copy(
                     activeTool = tool,
-                    chainAnchor = if (tool == CadTool.LINE) s.cad.chainAnchor else null,
+                    chainAnchor = if (tool == CadTool.LINE || tool == CadTool.ARC) s.cad.chainAnchor else null,
                     selectedBarId = if (tool == CadTool.SELECT) s.cad.selectedBarId else null,
                 )
             )
@@ -237,17 +242,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(cad = it.cad.copy(selectedBarId = barId)) }
     }
 
-    /** Adds a drawn real-scale bar; automatically continues chain if chainMode is ON and didn't close onto an existing vertex. */
-    fun addDrawnBar(start: Point2D, end: Point2D, closedOntoExisting: Boolean = false): CadBar? {
+    /** Adds a drawn real-scale bar (straight or curved arc); automatically continues chain if chainMode is ON. */
+    fun addDrawnBar(
+        start: Point2D,
+        end: Point2D,
+        closedOntoExisting: Boolean = false,
+        curveHeightIn: Double = 0.0,
+    ): CadBar? {
         if (start.distanceTo(end) < 0.75) return null
-        val bar = CadBar(id = nextId(), start = start, end = end)
+        val bar = CadBar(id = nextId(), start = start, end = end, curveHeightIn = curveHeightIn)
         val newBars = _state.value.cad.bars + bar
-        val nextAnchor = if (_state.value.cad.chainMode && !closedOntoExisting) end else null
+        val isArcTool = _state.value.cad.activeTool == CadTool.ARC
+        val nextAnchor = if (_state.value.cad.chainMode && !closedOntoExisting && !isArcTool) end else null
         pushBars(
             newBars = newBars,
             pushUndo = true,
             newAnchor = nextAnchor,
-            newSelected = null,
+            newSelected = if (isArcTool) bar.id else null,
             template = FrameTemplateType.BLANK,
         )
         return bar
@@ -267,6 +278,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun resizeBar(barId: String, newLengthIn: Double, stretchConnected: Boolean) {
         val updated = CadEngine.resizeBar(_state.value.cad.bars, barId, newLengthIn, stretchConnected)
         pushBars(updated, pushUndo = true, newSelected = barId, template = _state.value.cad.currentTemplate)
+    }
+
+    /** Sets curve / arch height (signed sagitta in inches) for a bar, with undo history. */
+    fun setBarCurveHeight(barId: String, curveHeightIn: Double) {
+        val updated = CadEngine.setBarCurveHeight(_state.value.cad.bars, barId, curveHeightIn)
+        pushBars(updated, pushUndo = true, newSelected = barId, template = FrameTemplateType.BLANK)
+    }
+
+    /** Updates curve height smoothly while dragging the apex grip. */
+    fun setBarCurveHeightLive(barId: String, curveHeightIn: Double) {
+        val updated = CadEngine.setBarCurveHeight(_state.value.cad.bars, barId, curveHeightIn)
+        _state.update { s ->
+            s.copy(
+                showLiveInQuote = true,
+                cad = s.cad.copy(
+                    bars = updated,
+                    connectivity = CadEngine.analyzeConnectivity(updated),
+                    userInteracted = true,
+                ),
+            )
+        }
+    }
+
+    /** Copies a bar at an exact perpendicular offset (e.g., 2'-6" below a horizontal line). */
+    fun offsetBar(barId: String, direction: OffsetDirection, distanceIn: Double) {
+        val newId = nextId("off")
+        val updated = CadEngine.offsetBar(_state.value.cad.bars, barId, direction, distanceIn, newId)
+        pushBars(updated, pushUndo = true, newSelected = newId, template = FrameTemplateType.BLANK)
+        showToast("Placed ${formatFeetInches(distanceIn)} ${direction.label.substringAfter(' ')}")
     }
 
     fun moveBarEndpointLive(barId: String, moveStart: Boolean, newPoint: Point2D, keepConnected: Boolean = true) {
@@ -320,6 +360,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             "horizontal" -> {
                 val y = minY + spanH / 2.0
                 CadBar(nextId(), Point2D(minX, y), Point2D(minX + spanW, y), "Cross Rail")
+            }
+            "arch" -> {
+                val y = minY + spanH
+                CadBar(nextId(), Point2D(minX, y), Point2D(minX + spanW, y), "Top Arch", curveHeightIn = 12.0)
             }
             else -> {
                 val x = minX + spanW + 12.0
@@ -396,6 +440,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         it.copy(cad = it.cad.copy(chainMode = next, chainAnchor = if (next) it.cad.chainAnchor else null))
     }
     fun toggleRealThickness() = _state.update { it.copy(cad = it.cad.copy(showRealThickness = !it.cad.showRealThickness)) }
+    fun toggleSpacingGuides() = _state.update { it.copy(cad = it.cad.copy(showSpacingGuides = !it.cad.showSpacingGuides)) }
 
     fun cycleGridStep() {
         val steps = listOf(1.0, 3.0, 6.0, 12.0)
@@ -417,6 +462,137 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     frameNameOverride = nameOverride?.takeIf { it.isNotBlank() },
                     userInteracted = true,
                 ),
+            )
+        }
+    }
+
+    // ---------------- Design Catalogue Actions ----------------
+
+    private fun persistCustomDesigns(list: List<CatalogDesign>) {
+        CatalogStore.saveCustomDesigns(getApplication<Application>().applicationContext, list)
+    }
+
+    fun saveCurrentFrameToCatalog(name: String, category: String = "Custom") {
+        val cad = _state.value.cad
+        if (cad.bars.isEmpty()) {
+            showToast("Draw a frame first to save in catalogue")
+            return
+        }
+        val design = CatalogDesign(
+            id = nextId("design"),
+            name = name.trim().ifEmpty { cad.frameTitle },
+            category = category.trim().ifEmpty { if (cad.bars.any { it.isCurved }) "Curves" else "Custom" },
+            widthIn = cad.widthIn,
+            breadthIn = cad.breadthIn,
+            bars = cad.bars.mapIndexed { idx, b -> b.copy(id = "c-${seq++}-$idx") },
+            isBuiltIn = false,
+        )
+        _state.update { s ->
+            val updated = listOf(design) + s.customDesigns
+            persistCustomDesigns(updated)
+            s.copy(customDesigns = updated, toastMessage = "Saved \"${design.name}\" to catalogue")
+        }
+    }
+
+    fun saveQuoteItemToCatalog(item: QuotationItem, nameOverride: String? = null, category: String = "Custom") {
+        if (item.bars.isEmpty()) {
+            showToast("Only drawn frames can be saved to catalogue")
+            return
+        }
+        val design = CatalogDesign(
+            id = nextId("design"),
+            name = nameOverride?.trim()?.ifEmpty { item.description } ?: item.description,
+            category = category.trim().ifEmpty { if (item.bars.any { it.isCurved }) "Curves" else "Custom" },
+            widthIn = item.widthIn,
+            breadthIn = item.breadthIn,
+            bars = item.bars.mapIndexed { idx, b -> b.copy(id = "c-${seq++}-$idx") },
+            isBuiltIn = false,
+        )
+        _state.update { s ->
+            val updated = listOf(design) + s.customDesigns
+            persistCustomDesigns(updated)
+            s.copy(customDesigns = updated, toastMessage = "Added \"${design.name}\" to catalogue")
+        }
+    }
+
+    fun duplicateCatalogDesign(source: CatalogDesign, newName: String, category: String = source.category) {
+        val design = CatalogDesign(
+            id = nextId("design"),
+            name = newName.trim().ifEmpty { "${source.name} Copy" },
+            category = category.trim().ifEmpty { "Custom" },
+            widthIn = source.widthIn,
+            breadthIn = source.breadthIn,
+            bars = source.bars.mapIndexed { idx, b -> b.copy(id = "c-${seq++}-$idx") },
+            isBuiltIn = false,
+        )
+        _state.update { s ->
+            val updated = listOf(design) + s.customDesigns
+            persistCustomDesigns(updated)
+            s.copy(customDesigns = updated, toastMessage = "Added \"${design.name}\" to catalogue")
+        }
+    }
+
+    fun deleteCatalogDesign(designId: String) {
+        _state.update { s ->
+            val updated = s.customDesigns.filterNot { it.id == designId }
+            persistCustomDesigns(updated)
+            s.copy(customDesigns = updated, toastMessage = "Removed from catalogue")
+        }
+    }
+
+    fun openCatalogDesignInDraw(design: CatalogDesign) {
+        val cloned = design.bars.mapIndexed { idx, b -> b.copy(id = "cat-${seq++}-$idx") }
+        _state.update { s ->
+            s.copy(
+                screen = AppScreen.DRAW,
+                showLiveInQuote = cloned.isNotEmpty(),
+                cad = s.cad.copy(
+                    bars = cloned,
+                    connectivity = CadEngine.analyzeConnectivity(cloned),
+                    undoStack = (s.cad.undoStack + listOf(s.cad.bars)).takeLast(40),
+                    redoStack = emptyList(),
+                    currentTemplate = FrameTemplateType.BLANK,
+                    widthIn = design.widthIn,
+                    breadthIn = design.breadthIn,
+                    chainAnchor = null,
+                    selectedBarId = null,
+                    activeTool = CadTool.SELECT,
+                    fitTrigger = s.cad.fitTrigger + 1,
+                    frameNameOverride = design.name,
+                ),
+            )
+        }
+    }
+
+    fun addCatalogDesignToQuote(design: CatalogDesign, qty: Int = 1) {
+        val totalIn = CadEngine.totalLengthInches(design.bars)
+        val (w, h) = CadEngine.overallDimensions(design.bars)
+        val calc = calculateTimberPrice(
+            lengthFt = totalIn / 12.0,
+            widthIn = design.widthIn,
+            breadthIn = design.breadthIn,
+            ratePerCft = _state.value.ratePerCft,
+            qty = qty,
+        )
+        val item = QuotationItem(
+            id = nextId("item"),
+            description = design.name,
+            sizeLine = "${formatFeetInches(totalIn)} Total (${design.bars.size} pcs)",
+            sectionLabel = "${fmtDim(design.widthIn)}\" × ${fmtDim(design.breadthIn)}\"",
+            widthIn = design.widthIn,
+            breadthIn = design.breadthIn,
+            qty = qty.coerceAtLeast(1),
+            unitPrice = round2(calc.priceOne),
+            cftOne = calc.cftOne,
+            bars = design.bars.mapIndexed { idx, b -> b.copy(id = "q-${seq++}-$idx") },
+            widthLabel = if (w > 0.1) formatFeetInches(w) else null,
+            heightLabel = if (h > 0.1) formatFeetInches(h) else null,
+            isLive = false,
+        )
+        _state.update { s ->
+            s.copy(
+                savedItems = s.savedItems + item,
+                toastMessage = "Added \"${design.name}\" to quotation",
             )
         }
     }

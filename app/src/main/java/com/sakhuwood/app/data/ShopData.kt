@@ -1,8 +1,6 @@
 package com.sakhuwood.app.data
 
-import android.content.Context
 import com.sakhuwood.app.model.FrameTemplateType
-import com.sakhuwood.app.model.ShopPhoto
 import com.sakhuwood.app.model.WoodProduct
 import com.sakhuwood.app.model.WoodSectionPreset
 
@@ -47,21 +45,21 @@ val WoodCatalog = listOf(
         openSingleCalc = false,
     ),
     WoodProduct(
+        id = "arch-door",
+        title = "Arch Door",
+        subtitle = "3'-6\" × 7'-0\" Curve",
+        widthIn = 5.0,
+        breadthIn = 3.0,
+        template = FrameTemplateType.ARCH_DOOR,
+        openSingleCalc = false,
+    ),
+    WoodProduct(
         id = "window-frame",
         title = "Window Frame",
         subtitle = "4'-0\" × 4'-0\" Khidki",
         widthIn = 4.0,
         breadthIn = 3.0,
         template = FrameTemplateType.WINDOW_1BAR,
-        openSingleCalc = false,
-    ),
-    WoodProduct(
-        id = "double-door",
-        title = "Main Door",
-        subtitle = "5'-0\" × 7'-0\" Heavy",
-        widthIn = 6.0,
-        breadthIn = 3.0,
-        template = FrameTemplateType.DOUBLE_DOOR,
         openSingleCalc = false,
     ),
     WoodProduct(
@@ -74,43 +72,3 @@ val WoodCatalog = listOf(
         openSingleCalc = true,
     ),
 )
-
-private val FixedShopPhotos = listOf(
-    ShopPhoto(
-        assetPath = "photos/shop-signboard.jpg",
-        caption = "M/S MOHD. ILIYAS SUHAIL ALAM — Bahramghat",
-        category = "Shop",
-    )
-)
-
-fun loadShopPhotos(context: Context): List<ShopPhoto> {
-    return try {
-        val files = context.assets.list("catalogue")
-            ?.filter { it.endsWith(".jpg", true) || it.endsWith(".jpeg", true) || it.endsWith(".png", true) || it.endsWith(".webp", true) }
-            ?.sorted()
-            .orEmpty()
-        FixedShopPhotos + files.map { file ->
-            ShopPhoto(
-                assetPath = "catalogue/$file",
-                caption = formatPhotoCaption(file),
-                category = "Timber",
-            )
-        }
-    } catch (_: Exception) {
-        FixedShopPhotos
-    }
-}
-
-private val genericNameRegex = Regex("""^(IMG_\d+_\d+|FB_IMG_|Screenshot_|[a-f0-9]{16,})""", RegexOption.IGNORE_CASE)
-
-private fun formatPhotoCaption(filename: String): String {
-    val base = filename.substringBeforeLast('.')
-    if (genericNameRegex.containsMatchIn(base)) {
-        return "Desi Sakhu Wood & Door Work"
-    }
-    return base
-        .replace(Regex("[-_]+"), " ")
-        .split(' ')
-        .filter { it.isNotBlank() }
-        .joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }
-}

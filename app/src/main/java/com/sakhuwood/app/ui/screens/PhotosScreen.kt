@@ -1,12 +1,9 @@
 package com.sakhuwood.app.ui.screens
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,61 +15,97 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Architecture
+import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.ViewQuilt
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.sakhuwood.app.model.ShopPhoto
+import com.sakhuwood.app.cad.CadEngine
+import com.sakhuwood.app.cad.CadMath
+import com.sakhuwood.app.model.CadBar
+import com.sakhuwood.app.model.CatalogDesign
+import com.sakhuwood.app.model.FrameTemplateType
+import com.sakhuwood.app.model.QuotationItem
+import com.sakhuwood.app.model.fmtDim
+import com.sakhuwood.app.model.formatFeetInches
+import com.sakhuwood.app.state.AppUiState
+import com.sakhuwood.app.state.AppViewModel
+import com.sakhuwood.app.ui.components.PillButton
+import com.sakhuwood.app.ui.components.StatusChip
 import com.sakhuwood.app.ui.theme.AppColors
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 
-private const val PHOTOS_PER_PAGE = 6 // 2 columns × 3 rows — fills one screen with ZERO scroll!
+private const val DESIGNS_PER_PAGE = 6 // 2 × 3 grid — single screen, zero scroll!
 
 /**
- * Single-screen non-scrollable paged wood catalogue (2 × 3 grid per page).
- * Tapping any photo opens a full-screen pinch-zoom swipe viewer.
+ * Lightweight Vector Design Catalogue (NO bundled photos — pure real-scale CAD previews!).
+ * Supports:
+ * - Browsing built-in doors, windows, vents & curved/arch designs + user's saved custom designs.
+ * - Adding new designs from scratch, from current CAD canvas, from existing quoted frames,
+ *   or by duplicating any existing catalogue design.
+ * - Opening any design in CAD, adding directly to Quotation, duplicating, or deleting custom items.
  */
 @Composable
-fun PhotosScreen(photos: List<ShopPhoto>) {
+fun CatalogueScreen(
+    state: AppUiState,
+    vm: AppViewModel,
+) {
+    val categories = listOf("All", "Custom", "Doors", "Curves", "Windows", "Vents")
+    var selectedCategory by remember { mutableStateOf("All") }
     var pageIndex by remember { mutableIntStateOf(0) }
-    var viewerStartIndex by remember { mutableStateOf<Int?>(null) }
+    var selectedDesign by remember { mutableStateOf<CatalogDesign?>(null) }
+    var showAddSheet by remember { mutableStateOf(false) }
+    var saveCurrentPrompt by remember { mutableStateOf(false) }
+    var duplicateTarget by remember { mutableStateOf<CatalogDesign?>(null) }
+    var quoteCopyTarget by remember { mutableStateOf<QuotationItem?>(null) }
 
-    val pageCount = max(1, ceil(photos.size.toDouble() / PHOTOS_PER_PAGE).toInt())
+    val filtered = remember(state.allCatalogDesigns, selectedCategory) {
+        when (selectedCategory) {
+            "All" -> state.allCatalogDesigns
+            "Custom" -> state.customDesigns
+            else -> state.allCatalogDesigns.filter { it.category.equals(selectedCategory, ignoreCase = true) }
+        }
+    }
+
+    val pageCount = max(1, ceil(filtered.size.toDouble() / DESIGNS_PER_PAGE).toInt())
     val safePage = pageIndex.coerceIn(0, pageCount - 1)
-    val visible = photos.drop(safePage * PHOTOS_PER_PAGE).take(PHOTOS_PER_PAGE)
+    val visible = filtered.drop(safePage * DESIGNS_PER_PAGE).take(DESIGNS_PER_PAGE)
 
     Column(
         modifier = Modifier
@@ -80,32 +113,73 @@ fun PhotosScreen(photos: List<ShopPhoto>) {
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Header row
+        // Header row with Add button
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "Wood Catalogue (${photos.size})",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Black,
-                color = AppColors.WoodDark,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = "Tap to zoom",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = AppColors.Muted,
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Design Catalogue (${filtered.size})",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Black,
+                    color = AppColors.WoodDark,
+                )
+                Text(
+                    text = "Vector CAD • No heavy photos • Tap any design",
+                    fontSize = 10.2.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AppColors.Muted,
+                )
+            }
+            PillButton(
+                label = "Add",
+                icon = Icons.Outlined.Add,
+                background = AppColors.Accent,
+                height = 36.dp,
+                fontSize = 12f,
+                onClick = { showAddSheet = true },
             )
         }
 
-        if (photos.isEmpty()) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        // Category Filter Row
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(categories) { cat ->
+                val sel = cat == selectedCategory
+                val count = if (cat == "Custom") state.customDesigns.size else null
+                Surface(
+                    color = if (sel) AppColors.WoodDark else Color.White,
+                    shape = RoundedCornerShape(99.dp),
+                    border = BorderStroke(1.dp, if (sel) AppColors.WoodDark else AppColors.Border),
+                    onClick = {
+                        selectedCategory = cat
+                        pageIndex = 0
+                    },
+                ) {
+                    Text(
+                        text = if (count != null && count > 0) "$cat ($count)" else cat,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (sel) AppColors.Peach else AppColors.WoodDark,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Outlined.PhotoLibrary, null, tint = AppColors.WoodLight, modifier = Modifier.size(44.dp))
+                    Icon(Icons.Outlined.ViewQuilt, null, tint = AppColors.WoodLight, modifier = Modifier.size(44.dp))
                     Spacer(Modifier.height(8.dp))
-                    Text("No catalogue photos yet", fontWeight = FontWeight.Bold, color = AppColors.WoodDark)
+                    Text("No saved designs in $selectedCategory", fontWeight = FontWeight.Bold, color = AppColors.WoodDark)
+                    Spacer(Modifier.height(6.dp))
+                    PillButton(label = "Add from Existing or New", icon = Icons.Outlined.Add, onClick = { showAddSheet = true })
                 }
             }
         } else {
@@ -122,12 +196,11 @@ fun PhotosScreen(photos: List<ShopPhoto>) {
                         for (colIdx in 0 until 2) {
                             val localIdx = rowIdx * 2 + colIdx
                             if (localIdx < visible.size) {
-                                val photo = visible[localIdx]
-                                val globalIdx = safePage * PHOTOS_PER_PAGE + localIdx
-                                PhotoCard(
-                                    photo = photo,
+                                val design = visible[localIdx]
+                                DesignCard(
+                                    design = design,
                                     modifier = Modifier.weight(1f),
-                                    onClick = { viewerStartIndex = globalIdx },
+                                    onClick = { selectedDesign = design },
                                 )
                             } else {
                                 Spacer(Modifier.weight(1f))
@@ -142,10 +215,14 @@ fun PhotosScreen(photos: List<ShopPhoto>) {
                 color = Color.White,
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, AppColors.Border),
-                modifier = Modifier.fillMaxWidth().height(44.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -155,14 +232,17 @@ fun PhotosScreen(photos: List<ShopPhoto>) {
                         onClick = { if (safePage > 0) pageIndex = safePage - 1 },
                         enabled = safePage > 0,
                     ) {
-                        Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, tint = AppColors.WoodDark, modifier = Modifier.size(18.dp))
                             Text("Prev", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, color = AppColors.WoodDark)
                         }
                     }
                     Text(
                         text = "Page ${safePage + 1} of $pageCount",
-                        fontSize = 12.sp,
+                        fontSize = 11.8.sp,
                         fontWeight = FontWeight.Black,
                         color = AppColors.WoodDark,
                     )
@@ -172,7 +252,10 @@ fun PhotosScreen(photos: List<ShopPhoto>) {
                         onClick = { if (safePage < pageCount - 1) pageIndex = safePage + 1 },
                         enabled = safePage < pageCount - 1,
                     ) {
-                        Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text("Next", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, color = AppColors.WoodDark)
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = AppColors.WoodDark, modifier = Modifier.size(18.dp))
                         }
@@ -182,160 +265,416 @@ fun PhotosScreen(photos: List<ShopPhoto>) {
         }
     }
 
-    val startIdx = viewerStartIndex
-    if (startIdx != null) {
-        PhotoViewerDialog(
-            photos = photos,
-            initialIndex = startIdx,
-            onDismiss = { viewerStartIndex = null },
+    // ---- Design Actions Sheet ----
+    val active = selectedDesign
+    if (active != null) {
+        DesignActionSheet(
+            design = active,
+            onOpenInCad = {
+                selectedDesign = null
+                vm.openCatalogDesignInDraw(active)
+            },
+            onAddToQuote = {
+                selectedDesign = null
+                vm.addCatalogDesignToQuote(active)
+            },
+            onDuplicate = {
+                selectedDesign = null
+                duplicateTarget = active
+            },
+            onDelete = {
+                selectedDesign = null
+                vm.deleteCatalogDesign(active.id)
+            },
+            onDismiss = { selectedDesign = null },
+        )
+    }
+
+    // ---- Add to Catalogue Sheet (New OR From Existing!) ----
+    if (showAddSheet) {
+        AddToCatalogueSheet(
+            hasLiveCanvas = state.cad.bars.isNotEmpty(),
+            liveTitle = state.cad.frameTitle,
+            existingQuoteFrames = state.combinedItems.filter { it.bars.isNotEmpty() },
+            existingDesigns = state.allCatalogDesigns,
+            onNewBlank = {
+                showAddSheet = false
+                vm.openPresetInDraw(FrameTemplateType.BLANK, 5.0, 3.0)
+            },
+            onFromLiveCanvas = {
+                showAddSheet = false
+                saveCurrentPrompt = true
+            },
+            onFromQuoteItem = { item ->
+                showAddSheet = false
+                quoteCopyTarget = item
+            },
+            onFromExistingDesign = { design ->
+                showAddSheet = false
+                duplicateTarget = design
+            },
+            onDismiss = { showAddSheet = false },
+        )
+    }
+
+    if (saveCurrentPrompt) {
+        SaveToCatalogDialog(
+            defaultName = state.cad.frameTitle,
+            defaultCategory = if (state.cad.bars.any { it.isCurved }) "Curves" else "Custom",
+            onSave = { name, cat ->
+                vm.saveCurrentFrameToCatalog(name, cat)
+                saveCurrentPrompt = false
+            },
+            onDismiss = { saveCurrentPrompt = false },
+        )
+    }
+
+    val dup = duplicateTarget
+    if (dup != null) {
+        SaveToCatalogDialog(
+            defaultName = "${dup.name} Copy",
+            defaultCategory = if (dup.isBuiltIn) "Custom" else dup.category,
+            onSave = { name, cat ->
+                vm.duplicateCatalogDesign(dup, name, cat)
+                duplicateTarget = null
+            },
+            onDismiss = { duplicateTarget = null },
+        )
+    }
+
+    val qItem = quoteCopyTarget
+    if (qItem != null) {
+        SaveToCatalogDialog(
+            defaultName = qItem.description,
+            defaultCategory = if (qItem.bars.any { it.isCurved }) "Curves" else "Custom",
+            onSave = { name, cat ->
+                vm.saveQuoteItemToCatalog(qItem, name, cat)
+                quoteCopyTarget = null
+            },
+            onDismiss = { quoteCopyTarget = null },
         )
     }
 }
 
 @Composable
-private fun PhotoCard(
-    photo: ShopPhoto,
+private fun DesignCard(
+    design: CatalogDesign,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val bmp by rememberAssetBitmap(photo.assetPath, maxDim = 480)
+    val (w, h) = remember(design.bars) { CadEngine.overallDimensions(design.bars) }
+    val hasCurve = remember(design.bars) { design.bars.any { it.isCurved } }
+
     Surface(
-        modifier = modifier.fillMaxSize().clickable(onClick = onClick),
+        modifier = modifier
+            .fillMaxSize()
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
         color = Color.White,
-        border = BorderStroke(1.dp, AppColors.Border),
+        border = BorderStroke(1.dp, if (design.isBuiltIn) AppColors.Border else AppColors.Accent.copy(alpha = 0.45f)),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .background(AppColors.Warm),
+                    .background(AppColors.CadBg),
                 contentAlignment = Alignment.Center,
             ) {
-                val image = bmp
-                if (image != null) {
-                    Image(
-                        bitmap = image.asImageBitmap(),
-                        contentDescription = photo.caption,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                CadMiniPreview(
+                    bars = design.bars,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(10.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    if (hasCurve) {
+                        StatusChip("Curve", Color(0xFFE0F2FE), AppColors.CadSnapMid)
+                    }
+                    if (!design.isBuiltIn) {
+                        StatusChip("Saved", Color(0xFFFFEDD5), AppColors.Accent)
+                    }
                 }
             }
-            Text(
-                text = photo.caption,
-                fontSize = 10.2.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = AppColors.Muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-            )
+            HorizontalDivider(color = AppColors.Warm, thickness = 0.8.dp)
+            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                Text(
+                    text = design.name,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = AppColors.Ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${formatFeetInches(w)} × ${formatFeetInches(h)} • ${fmtDim(design.widthIn)}\"×${fmtDim(design.breadthIn)}\"",
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AppColors.Muted,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun PhotoViewerDialog(
-    photos: List<ShopPhoto>,
-    initialIndex: Int,
+fun CadMiniPreview(
+    bars: List<CadBar>,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        if (bars.isEmpty()) return@Canvas
+        val pts = bars.flatMap { it.geometryPoints }
+        val (minP, maxP, ok) = CadMath.boundsOf(pts)
+        if (!ok) return@Canvas
+        val sw = max(12.0, maxP.x - minP.x).toFloat()
+        val sh = max(12.0, maxP.y - minP.y).toFloat()
+        val sc = min(size.width / sw, size.height / sh) * 0.9f
+        val cx = (minP.x + maxP.x) / 2.0
+        val cy = (minP.y + maxP.y) / 2.0
+        val wPx = (sc * 2.8f).coerceIn(3.5f, 9f)
+
+        for (b in bars) {
+            val sampled = b.samplePoints(if (b.isCurved) 20 else 2)
+            val path = Path()
+            sampled.forEachIndexed { i, pt ->
+                val sx = size.width / 2f + ((pt.x - cx) * sc).toFloat()
+                val sy = size.height / 2f - ((pt.y - cy) * sc).toFloat()
+                if (i == 0) path.moveTo(sx, sy) else path.lineTo(sx, sy)
+            }
+            drawPath(path, AppColors.WoodDark, style = Stroke(width = wPx + 1.4f, cap = StrokeCap.Square, join = StrokeJoin.Round))
+        }
+        for (b in bars) {
+            val sampled = b.samplePoints(if (b.isCurved) 20 else 2)
+            val path = Path()
+            sampled.forEachIndexed { i, pt ->
+                val sx = size.width / 2f + ((pt.x - cx) * sc).toFloat()
+                val sy = size.height / 2f - ((pt.y - cy) * sc).toFloat()
+                if (i == 0) path.moveTo(sx, sy) else path.lineTo(sx, sy)
+            }
+            drawPath(path, AppColors.WoodFill, style = Stroke(width = (wPx - 0.8f).coerceAtLeast(1.5f), cap = StrokeCap.Square, join = StrokeJoin.Round))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DesignActionSheet(
+    design: CatalogDesign,
+    onOpenInCad: () -> Unit,
+    onAddToQuote: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val pagerState = rememberPagerState(initialPage = initialIndex, pageCount = { photos.size })
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Column(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Outlined.Close, "Close", tint = Color.White)
+    val totalIn = CadEngine.totalLengthInches(design.bars)
+    val (w, h) = CadEngine.overallDimensions(design.bars)
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(
+                    color = AppColors.CadBg,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, AppColors.Border),
+                    modifier = Modifier.size(72.dp),
+                ) {
+                    CadMiniPreview(bars = design.bars, modifier = Modifier.fillMaxSize().padding(8.dp))
                 }
-                Text(
-                    text = "${pagerState.currentPage + 1} / ${photos.size}",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(design.name, fontSize = 17.sp, fontWeight = FontWeight.Black, color = AppColors.WoodDark)
+                    Text(
+                        "${formatFeetInches(w)} × ${formatFeetInches(h)} • ${design.bars.size} pcs • ${formatFeetInches(totalIn)}",
+                        fontSize = 11.5.sp,
+                        color = AppColors.Muted,
+                    )
+                    Text(
+                        "Section: ${fmtDim(design.widthIn)}\" × ${fmtDim(design.breadthIn)}\" • ${design.category}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AppColors.Accent,
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(
+                    label = "Open in CAD",
+                    icon = Icons.Outlined.Edit,
+                    background = AppColors.WoodDark,
+                    height = 44.dp,
                     modifier = Modifier.weight(1f),
+                    onClick = onOpenInCad,
+                )
+                PillButton(
+                    label = "Add to Quote",
+                    icon = Icons.Outlined.ReceiptLong,
+                    background = AppColors.Accent,
+                    height = 44.dp,
+                    modifier = Modifier.weight(1f),
+                    onClick = onAddToQuote,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(
+                    label = "Save Copy / Variant",
+                    icon = Icons.Outlined.ContentCopy,
+                    background = AppColors.Warm,
+                    foreground = AppColors.WoodDark,
+                    borderColor = AppColors.Border,
+                    height = 40.dp,
+                    modifier = Modifier.weight(1f),
+                    onClick = onDuplicate,
+                )
+                if (!design.isBuiltIn) {
+                    PillButton(
+                        label = "Delete",
+                        icon = Icons.Outlined.DeleteOutline,
+                        background = Color(0xFFFEE2E2),
+                        foreground = AppColors.Danger,
+                        height = 40.dp,
+                        onClick = onDelete,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddToCatalogueSheet(
+    hasLiveCanvas: Boolean,
+    liveTitle: String,
+    existingQuoteFrames: List<QuotationItem>,
+    existingDesigns: List<CatalogDesign>,
+    onNewBlank: () -> Unit,
+    onFromLiveCanvas: () -> Unit,
+    onFromQuoteItem: (QuotationItem) -> Unit,
+    onFromExistingDesign: (CatalogDesign) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color.White,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Add Design to Catalogue", fontSize = 17.sp, fontWeight = FontWeight.Black, color = AppColors.WoodDark)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (hasLiveCanvas) {
+                    PillButton(
+                        label = "Save Current",
+                        icon = Icons.Outlined.BookmarkAdd,
+                        background = AppColors.Accent,
+                        height = 42.dp,
+                        modifier = Modifier.weight(1f),
+                        onClick = onFromLiveCanvas,
+                    )
+                }
+                PillButton(
+                    label = "Draw New",
+                    icon = Icons.Outlined.Architecture,
+                    background = AppColors.WoodDark,
+                    height = 42.dp,
+                    modifier = Modifier.weight(1f),
+                    onClick = onNewBlank,
+                )
+            }
+            if (hasLiveCanvas) {
+                Text(
+                    "Current canvas: \"$liveTitle\"",
+                    fontSize = 10.5.sp,
+                    color = AppColors.Muted,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
 
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            ) { page ->
-                var scale by remember { mutableFloatStateOf(1f) }
-                var tx by remember { mutableFloatStateOf(0f) }
-                var ty by remember { mutableFloatStateOf(0f) }
-                val bmp by rememberAssetBitmap(photos[page].assetPath, maxDim = 1280)
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(page) {
-                            detectTransformGestures { _, pan, zoom, _ ->
-                                val next = (scale * zoom).coerceIn(1f, 5f)
-                                scale = next
-                                if (next > 1f) {
-                                    tx += pan.x
-                                    ty += pan.y
-                                } else {
-                                    tx = 0f
-                                    ty = 0f
-                                }
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
+            if (existingQuoteFrames.isNotEmpty()) {
+                Text(
+                    "FROM EXISTING QUOTATION ITEMS",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = AppColors.Accent,
+                )
+                LazyColumn(
+                    modifier = Modifier.height(min(130, existingQuoteFrames.size * 54).dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    bmp?.let {
-                        Image(
-                            bitmap = it.asImageBitmap(),
-                            contentDescription = photos[page].caption,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer(scaleX = scale, scaleY = scale, translationX = tx, translationY = ty),
-                        )
+                    items(existingQuoteFrames) { item ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = AppColors.WarmCard,
+                            border = BorderStroke(1.dp, AppColors.Border),
+                            onClick = { onFromQuoteItem(item) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CadMiniPreview(bars = item.bars, modifier = Modifier.size(34.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(item.description, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink, maxLines = 1)
+                                    Text(item.sizeLine, fontSize = 10.sp, color = AppColors.Muted, maxLines = 1)
+                                }
+                                Icon(Icons.Outlined.BookmarkAdd, null, tint = AppColors.Accent, modifier = Modifier.size(18.dp))
+                            }
+                        }
                     }
                 }
             }
 
             Text(
-                text = photos[pagerState.currentPage].caption,
-                color = AppColors.Gold,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                "COPY FROM EXISTING CATALOGUE DESIGN",
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = AppColors.Muted,
             )
-        }
-    }
-}
-
-@Composable
-private fun rememberAssetBitmap(assetPath: String, maxDim: Int): androidx.compose.runtime.State<Bitmap?> {
-    val context = LocalContext.current.applicationContext
-    return produceState<Bitmap?>(initialValue = null, key1 = assetPath, key2 = maxDim) {
-        value = withContext(Dispatchers.IO) {
-            try {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, bounds) }
-                var sample = 1
-                while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
-                    sample *= 2
+            LazyColumn(
+                modifier = Modifier.height(200.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(existingDesigns) { design ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = AppColors.Bg,
+                        border = BorderStroke(1.dp, AppColors.Border),
+                        onClick = { onFromExistingDesign(design) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CadMiniPreview(bars = design.bars, modifier = Modifier.size(34.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(design.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink, maxLines = 1)
+                                Text("${design.category} • ${design.bars.size} pcs", fontSize = 10.sp, color = AppColors.Muted)
+                            }
+                            Icon(Icons.Outlined.ContentCopy, null, tint = AppColors.WoodDark, modifier = Modifier.size(17.dp))
+                        }
+                    }
                 }
-                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-                context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, opts) }
-            } catch (_: Exception) {
-                null
             }
         }
     }

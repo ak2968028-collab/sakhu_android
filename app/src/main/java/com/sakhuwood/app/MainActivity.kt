@@ -22,13 +22,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.ViewQuilt
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.ViewQuilt
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
@@ -62,10 +62,10 @@ import com.sakhuwood.app.cad.formatRate
 import com.sakhuwood.app.data.ShopInfo
 import com.sakhuwood.app.model.AppScreen
 import com.sakhuwood.app.state.AppViewModel
+import com.sakhuwood.app.ui.screens.CatalogueScreen
 import com.sakhuwood.app.ui.screens.DrawScreen
 import com.sakhuwood.app.ui.screens.HomeScreen
 import com.sakhuwood.app.ui.screens.MapScreen
-import com.sakhuwood.app.ui.screens.PhotosScreen
 import com.sakhuwood.app.ui.screens.QuotationScreen
 import com.sakhuwood.app.ui.screens.SingleWoodCalcSheet
 import com.sakhuwood.app.ui.theme.AppColors
@@ -235,10 +235,10 @@ private fun SakhuApp(vm: AppViewModel) {
                                 colors = navColors,
                             )
                             NavigationBarItem(
-                                selected = state.screen == AppScreen.PHOTOS,
-                                onClick = { vm.navigate(AppScreen.PHOTOS) },
-                                icon = { Icon(if (state.screen == AppScreen.PHOTOS) Icons.Filled.PhotoLibrary else Icons.Outlined.PhotoLibrary, "Photos") },
-                                label = { Text("Photos", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) },
+                                selected = state.screen == AppScreen.CATALOGUE,
+                                onClick = { vm.navigate(AppScreen.CATALOGUE) },
+                                icon = { Icon(if (state.screen == AppScreen.CATALOGUE) Icons.Filled.ViewQuilt else Icons.Outlined.ViewQuilt, "Catalogue") },
+                                label = { Text("Catalogue", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
                                 colors = navColors,
                             )
                             NavigationBarItem(
@@ -288,7 +288,7 @@ private fun SakhuApp(vm: AppViewModel) {
                     onOpenDraw = { vm.navigate(AppScreen.DRAW) },
                 )
 
-                AppScreen.PHOTOS -> PhotosScreen(photos = state.photos)
+                AppScreen.CATALOGUE -> CatalogueScreen(state = state, vm = vm)
 
                 AppScreen.MAP -> MapScreen(onToast = vm::showToast)
             }

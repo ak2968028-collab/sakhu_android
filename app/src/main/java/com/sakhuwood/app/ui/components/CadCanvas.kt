@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
@@ -44,6 +45,7 @@ import com.sakhuwood.app.model.JointKind
 import com.sakhuwood.app.model.Point2D
 import com.sakhuwood.app.model.SnapResult
 import com.sakhuwood.app.model.SnapType
+import com.sakhuwood.app.model.SpacingGuide
 import com.sakhuwood.app.model.fmtDim
 import com.sakhuwood.app.model.formatBarLength
 import com.sakhuwood.app.model.formatFeetInches
@@ -68,7 +70,10 @@ data class LiveCursorHud(
     val previewAngleDeg: Double? = null,
     val previewDirection: Point2D? = null,
     val isConnectedSnap: Boolean = false,
+    val customLabel: String? = null,
 )
+
+private enum class GripKind { START, END, CURVE }
 
 /**
  * Full-page interactive AutoCAD-style real-scale 2D drafting canvas.
@@ -77,24 +82,25 @@ data class LiveCursorHud(
  * - True real-world scale in inches (12" = 1'-0"), origin at bottom-left floor corner.
  * - Top & Left architectural rulers with dynamic tick spacing (`1"`, `3"`, `6"`, `1'`, `2'`, ...).
  * - Multi-touch pinch-to-zoom & two-finger pan available in EVERY tool mode.
+ * - Straight Line AND Curved Arch (`ARC`) drafting + draggable curve apex grip on any bar.
  * - AutoCAD OSNAP indicators: END □ (green), MID △ (cyan), INT ✕ (teal), T-JOINT ◇ (amber).
  * - AutoCAD OTRACK dashed alignment guide rays lining up with existing vertices.
+ * - Persistent & live perpendicular clear-spacing dimensions (e.g. `2'-6"` below any horizontal line).
  * - Connected joint indicators: Corner (green halo), T-Junction (teal double-ring), Open End (amber hollow ring).
  * - Closed-frame rectangular shading fill.
  * - Proportional timber cross-section thickness OR crisp hairline wireframe.
- * - Seamless BOTH tap-to-place chain drawing AND click-drag drawing (with thumb-clear offset!).
- * - AutoCAD Select & Endpoint Grip dragging keeping connected corners locked together.
  */
 @Composable
 fun CadCanvas(
     cad: CadWorkspaceState,
     modifier: Modifier = Modifier,
     onSetAnchor: (Point2D?) -> Unit,
-    onAddBar: (start: Point2D, end: Point2D, closedOntoExisting: Boolean) -> Unit,
+    onAddBar: (start: Point2D, end: Point2D, closedOntoExisting: Boolean, curveHeightIn: Double) -> Unit,
     onSelectBar: (String?) -> Unit,
     onOpenBarEditor: (String) -> Unit,
     onBeginGripDrag: () -> Unit,
     onMoveGripLive: (barId: String, moveStart: Boolean, newPoint: Point2D) -> Unit,
+    onCurveGripLive: (barId: String, curveHeightIn: Double) -> Unit,
     onHudUpdate: (LiveCursorHud?) -> Unit,
     onRequestDirectLength: (start: Point2D, direction: Point2D) -> Unit,
 ) {
@@ -114,7 +120,7 @@ fun CadCanvas(
     var hoverSnap by remember { mutableStateOf<SnapResult?>(null) }
     var dragPreviewStart by remember { mutableStateOf<Point2D?>(null) }
     var lastSnapType by remember { mutableStateOf(SnapType.NONE) }
-    var activeGrip by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var activeGrip by remember { mutableStateOf<Pair<String, GripKind>?>(null) }
 
     val latestCad by rememberUpdatedState(cad)
     val latestPxPerInch by rememberUpdatedState(pxPerInch)
@@ -137,7 +143,7 @@ fun CadCanvas(
         if (size.width <= 0 || size.height <= 0) return
         val drawW = (size.width - rulerSizePx).coerceAtLeast(100f)
         val drawH = (size.height - rulerSizePx).coerceAtLeast(100f)
-        val (minPt, maxPt, hasBars) = CadMath.boundsOf(bars.flatMap { listOf(it.start, it.end) })
+        val (minPt, maxPt, hasBars) = CadMath.boundsOf(bars.flatMap { it.geometryPoints })
         val spanW = if (hasBars) max(24.0, maxPt.x - minPt.x) else 48.0
         val spanH = if (hasBars) max(24.0, maxPt.y - minPt.y) else 84.0
         val padFactor = 0.64f // leaves roomy margins for dimension lines & HUD chips
@@ -177,20 +183,28 @@ fun CadCanvas(
                     var startedGrip = false
                     var tapAnchorStart: Point2D? = null
 
-                    // Detect if user grabbed a selected bar's endpoint grip
+                    // Detect if user grabbed a selected bar's endpoint OR center curve grip
                     val selectedBar = curCad.selectedBarId?.let { id -> curCad.bars.firstOrNull { it.id == id } }
                     if (selectedBar != null && curCad.activeTool != CadTool.PAN) {
-                        val grip = CadEngine.hitTestGrip(downWorld, selectedBar, latestPxPerInch, 26f, density)
-                        if (grip != null) {
-                            activeGrip = selectedBar.id to grip
+                        val endGrip = CadEngine.hitTestGrip(downWorld, selectedBar, latestPxPerInch, 24f, density)
+                        val curveGrip = endGrip == null && CadEngine.hitTestCurveGrip(downWorld, selectedBar, latestPxPerInch, 26f, density)
+                        if (endGrip != null) {
+                            activeGrip = selectedBar.id to if (endGrip) GripKind.START else GripKind.END
+                            startedGrip = true
+                            onBeginGripDrag()
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        } else if (curveGrip) {
+                            activeGrip = selectedBar.id to GripKind.CURVE
                             startedGrip = true
                             onBeginGripDrag()
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                     }
 
-                    // For LINE tool, remember snap point at finger down
-                    val downSnap = if (curCad.activeTool == CadTool.LINE && !startedGrip) {
+                    val isDrawTool = curCad.activeTool == CadTool.LINE || curCad.activeTool == CadTool.ARC
+
+                    // For LINE / ARC tool, remember snap point at finger down
+                    val downSnap = if (isDrawTool && !startedGrip) {
                         CadEngine.findSnap(
                             rawWorld = downWorld,
                             bars = curCad.bars,
@@ -204,7 +218,7 @@ fun CadCanvas(
                         )
                     } else null
 
-                    if (curCad.activeTool == CadTool.LINE && !startedGrip && downSnap != null) {
+                    if (isDrawTool && !startedGrip && downSnap != null) {
                         tapAnchorStart = curCad.chainAnchor ?: downSnap.point
                         dragPreviewStart = tapAnchorStart
                         hoverSnap = downSnap
@@ -271,38 +285,57 @@ fun CadCanvas(
 
                         when {
                             startedGrip && activeGrip != null -> {
-                                val (bId, isStart) = activeGrip!!
+                                val (bId, gripKind) = activeGrip!!
                                 val bar = latestCad.bars.firstOrNull { it.id == bId }
-                                val otherEnd = if (bar == null) null else if (isStart) bar.end else bar.start
-                                // Offset slightly above finger for clear visibility
-                                val aimPos = Offset(pos.x, pos.y - 16f * density)
-                                val snap = CadEngine.findSnap(
-                                    rawWorld = screenToWorld(aimPos),
-                                    bars = latestCad.bars,
-                                    pxPerInch = latestPxPerInch,
-                                    anchor = otherEnd,
-                                    osnapEnabled = latestCad.osnapEnabled,
-                                    gridSnapEnabled = latestCad.gridSnapEnabled,
-                                    gridStepIn = latestCad.gridStepIn,
-                                    orthoLock = latestCad.orthoLock,
-                                    excludeBarId = bId,
-                                    density = density,
-                                )
-                                if (snap.type != lastSnapType && snap.type != SnapType.NONE && snap.type != SnapType.GRID) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                lastSnapType = snap.type
-                                hoverSnap = snap
-                                onMoveGripLive(bId, isStart, snap.point)
-                                onHudUpdate(
-                                    LiveCursorHud(
-                                        worldPt = snap.point,
-                                        snapType = snap.type,
-                                        previewLengthIn = otherEnd?.distanceTo(snap.point),
-                                        previewAngleDeg = otherEnd?.let { angleDeg(it, snap.point) },
-                                        isConnectedSnap = snap.type == SnapType.ENDPOINT || snap.type == SnapType.ON_BAR,
+                                if (gripKind == GripKind.CURVE && bar != null) {
+                                    val aimPos = Offset(pos.x, pos.y - 10f * density)
+                                    val aimWorld = screenToWorld(aimPos)
+                                    val h = CadEngine.curveHeightFromDragPoint(bar, aimWorld, snapHalfInch = true)
+                                    val updatedBar = bar.copy(curveHeightIn = h)
+                                    hoverSnap = null
+                                    onCurveGripLive(bId, h)
+                                    onHudUpdate(
+                                        LiveCursorHud(
+                                            worldPt = updatedBar.arcApex,
+                                            snapType = SnapType.NONE,
+                                            previewLengthIn = updatedBar.lengthIn,
+                                            customLabel = if (kotlin.math.abs(h) < 0.25) "STRAIGHT • ${formatFeetInches(updatedBar.lengthIn)}"
+                                            else "ARCH ${formatFeetInches(kotlin.math.abs(h))} • LEN ${formatFeetInches(updatedBar.lengthIn)}",
+                                        )
                                     )
-                                )
+                                } else {
+                                    val isStart = gripKind == GripKind.START
+                                    val otherEnd = if (bar == null) null else if (isStart) bar.end else bar.start
+                                    // Offset slightly above finger for clear visibility
+                                    val aimPos = Offset(pos.x, pos.y - 16f * density)
+                                    val snap = CadEngine.findSnap(
+                                        rawWorld = screenToWorld(aimPos),
+                                        bars = latestCad.bars,
+                                        pxPerInch = latestPxPerInch,
+                                        anchor = otherEnd,
+                                        osnapEnabled = latestCad.osnapEnabled,
+                                        gridSnapEnabled = latestCad.gridSnapEnabled,
+                                        gridStepIn = latestCad.gridStepIn,
+                                        orthoLock = latestCad.orthoLock,
+                                        excludeBarId = bId,
+                                        density = density,
+                                    )
+                                    if (snap.type != lastSnapType && snap.type != SnapType.NONE && snap.type != SnapType.GRID) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    lastSnapType = snap.type
+                                    hoverSnap = snap
+                                    onMoveGripLive(bId, isStart, snap.point)
+                                    onHudUpdate(
+                                        LiveCursorHud(
+                                            worldPt = snap.point,
+                                            snapType = snap.type,
+                                            previewLengthIn = otherEnd?.distanceTo(snap.point),
+                                            previewAngleDeg = otherEnd?.let { angleDeg(it, snap.point) },
+                                            isConnectedSnap = snap.type == SnapType.ENDPOINT || snap.type == SnapType.ON_BAR,
+                                        )
+                                    )
+                                }
                             }
 
                             latestCad.activeTool == CadTool.PAN -> {
@@ -310,7 +343,7 @@ fun CadCanvas(
                                 originY += delta.y
                             }
 
-                            latestCad.activeTool == CadTool.LINE -> {
+                            latestCad.activeTool == CadTool.LINE || latestCad.activeTool == CadTool.ARC -> {
                                 // Offset aim slightly upward only once user drags clearly so finger doesn't hide crosshair
                                 val aimPos = if (maxDragPx > 14f * density) {
                                     Offset(pos.x, pos.y - 22f * density)
@@ -372,7 +405,8 @@ fun CadCanvas(
                     val latest = latestCad
 
                     when (latest.activeTool) {
-                        CadTool.LINE -> {
+                        CadTool.LINE, CadTool.ARC -> {
+                            val isArc = latest.activeTool == CadTool.ARC
                             val activeAnchor = latest.chainAnchor
                             if (wasTap) {
                                 val pt = endSnap?.point ?: downSnap?.point ?: screenToWorld(downPos)
@@ -395,8 +429,10 @@ fun CadCanvas(
                                     dragPreviewStart = pt
                                 } else {
                                     val closed = endSnap?.type == SnapType.ENDPOINT || endSnap?.type == SnapType.ON_BAR
-                                    if (activeAnchor.distanceTo(pt) >= 0.75) {
-                                        onAddBar(activeAnchor, pt, closed)
+                                    val chord = activeAnchor.distanceTo(pt)
+                                    if (chord >= 0.75) {
+                                        val curveH = if (isArc) defaultCurveRise(activeAnchor, pt) else 0.0
+                                        onAddBar(activeAnchor, pt, closed, curveH)
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     } else {
                                         // Tapping same anchor ends chain cleanly
@@ -406,12 +442,13 @@ fun CadCanvas(
                                     hoverSnap = null
                                 }
                             } else {
-                                // Click-and-drag draw: place line immediately from anchor/start to released snap!
+                                // Click-and-drag draw: place line/arc immediately from anchor/start to released snap!
                                 val p1 = activeAnchor ?: tapAnchorStart
                                 val p2 = endSnap?.point
                                 if (p1 != null && p2 != null && p1.distanceTo(p2) >= 1.0) {
                                     val closed = endSnap.type == SnapType.ENDPOINT || endSnap.type == SnapType.ON_BAR
-                                    onAddBar(p1, p2, closed)
+                                    val curveH = if (isArc) defaultCurveRise(p1, p2) else 0.0
+                                    onAddBar(p1, p2, closed, curveH)
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 }
                                 dragPreviewStart = null
@@ -474,55 +511,53 @@ fun CadCanvas(
             drawOverallDimensions(cad.bars, ::worldToScreen, textPaints, density)
         }
 
-        // 5. Timber bars (real-scale section thickness OR clean hairline CAD mode)
+        // 4b. Persistent clear-spacing dimensions between parallel horizontal & vertical bars
+        if (cad.showSpacingGuides && cad.bars.size >= 2) {
+            val spacings = CadEngine.computeParallelSpacings(cad.bars)
+            for (g in spacings) {
+                drawSpacingGuide(g, ::worldToScreen, textPaints, density)
+            }
+        }
+
+        // 5. Timber bars (real-scale section thickness OR clean hairline CAD mode, straight OR curved!)
         val woodPx = (cad.breadthIn.toFloat() * pxPerInch).coerceIn(6f * density / 2.75f, 34f * density / 2.75f)
         if (cad.showRealThickness) {
             // Outline pass first for crisp mitered corners
             for (bar in cad.bars) {
-                val p1 = worldToScreen(bar.start)
-                val p2 = worldToScreen(bar.end)
                 val isSel = bar.id == cad.selectedBarId
-                drawLine(
+                val path = buildBarPath(bar, ::worldToScreen)
+                drawPath(
+                    path = path,
                     color = if (isSel) AppColors.CadSelected else AppColors.WoodDark,
-                    start = p1,
-                    end = p2,
-                    strokeWidth = woodPx + 2.2f * density / 2.75f,
-                    cap = StrokeCap.Square,
+                    style = Stroke(width = woodPx + 2.2f * density / 2.75f, cap = StrokeCap.Square, join = StrokeJoin.Round),
                 )
             }
             // Timber fill pass
             for (bar in cad.bars) {
-                val p1 = worldToScreen(bar.start)
-                val p2 = worldToScreen(bar.end)
                 val isSel = bar.id == cad.selectedBarId
-                drawLine(
+                val path = buildBarPath(bar, ::worldToScreen)
+                drawPath(
+                    path = path,
                     color = if (isSel) Color(0xFFFFD8B5) else AppColors.WoodFill,
-                    start = p1,
-                    end = p2,
-                    strokeWidth = (woodPx - 1.2f * density / 2.75f).coerceAtLeast(2f),
-                    cap = StrokeCap.Square,
+                    style = Stroke(width = (woodPx - 1.2f * density / 2.75f).coerceAtLeast(2f), cap = StrokeCap.Square, join = StrokeJoin.Round),
                 )
             }
             // Architectural dashed centerline
             val dashCenter = PathEffect.dashPathEffect(floatArrayOf(6f * density / 2f, 4f * density / 2f), 0f)
             for (bar in cad.bars) {
-                drawLine(
+                drawPath(
+                    path = buildBarPath(bar, ::worldToScreen),
                     color = AppColors.WoodDark.copy(alpha = 0.45f),
-                    start = worldToScreen(bar.start),
-                    end = worldToScreen(bar.end),
-                    strokeWidth = 0.8f * density / 2f,
-                    pathEffect = dashCenter,
+                    style = Stroke(width = 0.8f * density / 2f, pathEffect = dashCenter),
                 )
             }
         } else {
             for (bar in cad.bars) {
                 val isSel = bar.id == cad.selectedBarId
-                drawLine(
+                drawPath(
+                    path = buildBarPath(bar, ::worldToScreen),
                     color = if (isSel) AppColors.CadSelected else AppColors.WoodDark,
-                    start = worldToScreen(bar.start),
-                    end = worldToScreen(bar.end),
-                    strokeWidth = if (isSel) 4.2f * density / 2f else 2.8f * density / 2f,
-                    cap = StrokeCap.Round,
+                    style = Stroke(width = if (isSel) 4.2f * density / 2f else 2.8f * density / 2f, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
             }
         }
@@ -567,7 +602,7 @@ fun CadCanvas(
             )
         }
 
-        // 8. Selected bar AutoCAD endpoint grip handles
+        // 8. Selected bar AutoCAD endpoint grip handles + CENTER CURVE/ARCH DRAG DIAMOND!
         val selBar = cad.selectedBarId?.let { id -> cad.bars.firstOrNull { it.id == id } }
         if (selBar != null) {
             for (pt in listOf(selBar.start, selBar.end)) {
@@ -583,6 +618,29 @@ fun CadCanvas(
                     topLeft = Offset(sp.x - box / 2f + 2.2f * density, sp.y - box / 2f + 2.2f * density),
                     size = Size(box - 4.4f * density, box - 4.4f * density),
                     style = Stroke(width = 1.6f * density),
+                )
+            }
+            // Center curve/arch grip diamond (drag to bend straight bar into curve or resize arch!)
+            val apexPx = worldToScreen(selBar.arcApex)
+            val dr = 8f * density
+            val diamond = Path().apply {
+                moveTo(apexPx.x, apexPx.y - dr)
+                lineTo(apexPx.x + dr, apexPx.y)
+                lineTo(apexPx.x, apexPx.y + dr)
+                lineTo(apexPx.x - dr, apexPx.y)
+                close()
+            }
+            drawPath(diamond, AppColors.CadSnapMid)
+            drawPath(diamond, Color.White, style = Stroke(width = 2.0f * density))
+            // Subtle hint arrow from chord midpoint to apex when curved
+            if (selBar.isCurved) {
+                val cm = worldToScreen(selBar.chordMidpoint)
+                drawLine(
+                    color = AppColors.CadSnapMid.copy(alpha = 0.6f),
+                    start = cm,
+                    end = apexPx,
+                    strokeWidth = 1.2f * density,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f * density, 3f * density), 0f),
                 )
             }
         }
@@ -611,10 +669,20 @@ fun CadCanvas(
             drawCircle(color = Color.White, radius = 2.2f * density, center = ap)
         }
 
-        // 11. Live Rubber-Band Line Preview + Dynamic Dimension Bubble + Crosshair
+        // 11. Live Rubber-Band Line/Arc Preview + Live Spacing Guides + Dynamic Dimension Bubble + Crosshair
         val previewStart = dragPreviewStart ?: anchor
         if (snap != null) {
             val cursorPx = worldToScreen(snap.point)
+
+            // Live perpendicular distance guides to nearest horizontal/vertical bars!
+            // (Instantly shows exact distance like `2'-6"` below any horizontal line!)
+            if (cad.bars.isNotEmpty()) {
+                val exclId = activeGrip?.first
+                val liveSpacings = CadEngine.computeLiveCursorSpacings(snap.point, cad.bars, excludeBarId = exclId)
+                for (lg in liveSpacings) {
+                    drawSpacingGuide(lg, ::worldToScreen, textPaints, density)
+                }
+            }
 
             // Full-span subtle crosshair
             val crossColor = AppColors.CadPreview.copy(alpha = 0.30f)
@@ -624,21 +692,31 @@ fun CadCanvas(
             if (previewStart != null && previewStart.distanceTo(snap.point) >= 0.4) {
                 val p1 = worldToScreen(previewStart)
                 val previewDash = PathEffect.dashPathEffect(floatArrayOf(9f * density, 5f * density), 0f)
-                drawLine(
+                val isArcPreview = cad.activeTool == CadTool.ARC
+                val previewBar = CadBar(
+                    id = "_preview",
+                    start = previewStart,
+                    end = snap.point,
+                    curveHeightIn = if (isArcPreview) defaultCurveRise(previewStart, snap.point) else 0.0,
+                )
+                drawPath(
+                    path = buildBarPath(previewBar, ::worldToScreen),
                     color = AppColors.CadPreview,
-                    start = p1,
-                    end = cursorPx,
-                    strokeWidth = 2.8f * density,
-                    pathEffect = previewDash,
-                    cap = StrokeCap.Round,
+                    style = Stroke(width = 2.8f * density, pathEffect = previewDash, cap = StrokeCap.Round),
                 )
 
                 // Live Dynamic Dimension Bubble along preview segment
-                val len = previewStart.distanceTo(snap.point)
+                val len = previewBar.lengthIn
                 val deg = angleDeg(previewStart, snap.point).roundToInt()
-                val label = "${formatFeetInches(len)}  ∠$deg°" +
-                    if (snap.type == SnapType.ENDPOINT || snap.type == SnapType.ON_BAR) "  ● LINK" else ""
-                val mid = Offset((p1.x + cursorPx.x) / 2f, (p1.y + cursorPx.y) / 2f - 22f * density)
+                val label = if (isArcPreview) {
+                    "ARC ${formatFeetInches(len)} • Rise ${formatFeetInches(abs(previewBar.curveHeightIn))}"
+                } else {
+                    "${formatFeetInches(len)}  ∠$deg°" +
+                        if (snap.type == SnapType.ENDPOINT || snap.type == SnapType.ON_BAR) "  ● LINK" else ""
+                }
+                val midWorld = previewBar.arcApex
+                val midScreen = worldToScreen(midWorld)
+                val mid = Offset(midScreen.x, midScreen.y - 22f * density)
                 drawDynamicBubble(mid, label, textPaints, density, w, h)
             }
 
@@ -811,13 +889,76 @@ private fun formatRulerTick(inches: Int): String {
     }
 }
 
+private fun buildBarPath(bar: CadBar, worldToScreen: (Point2D) -> Offset): Path {
+    val pts = bar.samplePoints(if (bar.isCurved) 28 else 2)
+    val path = Path()
+    val first = worldToScreen(pts.first())
+    path.moveTo(first.x, first.y)
+    for (i in 1 until pts.size) {
+        val sp = worldToScreen(pts[i])
+        path.lineTo(sp.x, sp.y)
+    }
+    return path
+}
+
+/** Smart default arch rise: always bows UPWARD for horizontal bars, ~28% of span (e.g. ~12" for 42" door). */
+private fun defaultCurveRise(start: Point2D, end: Point2D): Double {
+    val chord = start.distanceTo(end)
+    val mag = (chord * 0.28).coerceIn(3.0, 24.0)
+    val rounded = (mag * 2.0).roundToInt() / 2.0
+    // If drawing right-to-left horizontally, negate so the arch STILL rises upward naturally!
+    return if (end.x < start.x - 0.5 && abs(end.y - start.y) < abs(end.x - start.x)) -rounded else rounded
+}
+
+private fun DrawScope.drawSpacingGuide(
+    guide: SpacingGuide,
+    worldToScreen: (Point2D) -> Offset,
+    paints: CadPaints,
+    density: Float,
+) {
+    val p1 = worldToScreen(guide.from)
+    val p2 = worldToScreen(guide.to)
+    if ((p2 - p1).getDistance() < 16f * density) return
+
+    val col = if (guide.isLive) AppColors.CadSnapInt else AppColors.CadSnapMid.copy(alpha = 0.85f)
+    val dash = PathEffect.dashPathEffect(floatArrayOf(5f * density, 3.5f * density), 0f)
+    drawLine(
+        color = col,
+        start = p1,
+        end = p2,
+        strokeWidth = if (guide.isLive) 1.8f * density else 1.15f * density,
+        pathEffect = dash,
+    )
+    // End ticks perpendicular to guide line
+    val tick = 4.5f * density
+    if (guide.isVerticalGap) {
+        drawLine(col, Offset(p1.x - tick, p1.y), Offset(p1.x + tick, p1.y), strokeWidth = 1.4f * density)
+        drawLine(col, Offset(p2.x - tick, p2.y), Offset(p2.x + tick, p2.y), strokeWidth = 1.4f * density)
+    } else {
+        drawLine(col, Offset(p1.x, p1.y - tick), Offset(p1.x, p1.y + tick), strokeWidth = 1.4f * density)
+        drawLine(col, Offset(p2.x, p2.y - tick), Offset(p2.x, p2.y + tick), strokeWidth = 1.4f * density)
+    }
+
+    val mx = (p1.x + p2.x) / 2f
+    val my = (p1.y + p2.y) / 2f
+    val txt = (if (guide.isVerticalGap) "↕ " else "↔ ") + formatFeetInches(guide.distanceIn)
+    val tp = if (guide.isLive) paints.spacingLiveText else paints.spacingText
+    val bgP = if (guide.isLive) paints.spacingLiveBg else paints.spacingBg
+    val tw = tp.measureText(txt)
+    val rect = RectF(mx - tw / 2f - 5f * density, my - 7.5f * density, mx + tw / 2f + 5f * density, my + 5.8f * density)
+    val native = drawContext.canvas.nativeCanvas
+    native.drawRoundRect(rect, 4f * density, 4f * density, bgP)
+    native.drawRoundRect(rect, 4f * density, 4f * density, if (guide.isLive) paints.spacingLiveBorder else paints.spacingBorder)
+    native.drawText(txt, mx, my + 2.4f * density, tp)
+}
+
 private fun DrawScope.drawOverallDimensions(
     bars: List<CadBar>,
     worldToScreen: (Point2D) -> Offset,
     paints: CadPaints,
     density: Float,
 ) {
-    val (minPt, maxPt, ok) = CadMath.boundsOf(bars.flatMap { listOf(it.start, it.end) })
+    val (minPt, maxPt, ok) = CadMath.boundsOf(bars.flatMap { it.geometryPoints })
     if (!ok) return
     val tl = worldToScreen(Point2D(minPt.x, maxPt.y))
     val br = worldToScreen(Point2D(maxPt.x, minPt.y))
@@ -872,15 +1013,19 @@ private fun DrawScope.drawBarDimensionPill(
     paints: CadPaints,
     density: Float,
 ) {
+    val mid = worldToScreen(bar.midpoint)
     val p1 = worldToScreen(bar.start)
     val p2 = worldToScreen(bar.end)
-    val mid = Offset((p1.x + p2.x) / 2f, (p1.y + p2.y) / 2f)
     val angle = atan2(p2.y - p1.y, p2.x - p1.x)
-    val nx = -sin(angle)
-    val ny = cos(angle)
+    val nx = if (bar.isCurved) -bar.chordNormal.x.toFloat() * (if (bar.curveHeightIn >= 0) -1f else 1f) else -sin(angle)
+    val ny = if (bar.isCurved) bar.chordNormal.y.toFloat() * (if (bar.curveHeightIn >= 0) -1f else 1f) else cos(angle)
     val lx = mid.x + nx * offsetPx
     val ly = mid.y + ny * offsetPx
-    val txt = "#$idx ${formatBarLength(bar)}"
+    val txt = if (bar.isCurved) {
+        "#$idx ⌒${formatBarLength(bar)}"
+    } else {
+        "#$idx ${formatBarLength(bar)}"
+    }
     val tw = paints.barLabel.measureText(txt)
     val rect = RectF(lx - tw / 2f - 5.5f * density, ly - 8.5f * density, lx + tw / 2f + 5.5f * density, ly + 6f * density)
     val native = drawContext.canvas.nativeCanvas
@@ -1041,6 +1186,31 @@ private class CadPaints(density: Float) {
     val snapMid = snapLabelPaint(AppColors.CadSnapMid.toArgb(), density)
     val snapInt = snapLabelPaint(AppColors.CadSnapInt.toArgb(), density)
     val snapOnBar = snapLabelPaint(AppColors.CadSnapOnBar.toArgb(), density)
+
+    val spacingText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AppColors.CadSnapMid.toArgb()
+        textSize = 9.0f * density
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    }
+    val spacingBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEEF0F9FF.toInt() }
+    val spacingBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 0.9f * density
+        color = 0xAA0284C7.toInt()
+    }
+    val spacingLiveText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textSize = 9.6f * density
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    }
+    val spacingLiveBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AppColors.CadSnapInt.toArgb() }
+    val spacingLiveBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.1f * density
+        color = android.graphics.Color.WHITE
+    }
 
     private fun snapLabelPaint(col: Int, density: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = col

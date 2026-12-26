@@ -5,10 +5,12 @@ import com.sakhuwood.app.model.ConnectivityInfo
 import com.sakhuwood.app.model.FrameTemplateType
 import com.sakhuwood.app.model.JointKind
 import com.sakhuwood.app.model.JointNode
+import com.sakhuwood.app.model.OffsetDirection
 import com.sakhuwood.app.model.Point2D
 import com.sakhuwood.app.model.RectRegion
 import com.sakhuwood.app.model.SnapResult
 import com.sakhuwood.app.model.SnapType
+import com.sakhuwood.app.model.SpacingGuide
 import com.sakhuwood.app.model.TrackingGuide
 import kotlin.math.PI
 import kotlin.math.abs
@@ -39,13 +41,21 @@ object CadEngine {
 
     /** Default real-scale carpentry templates. */
     fun templateSpec(type: FrameTemplateType, idPrefix: String = type.name.lowercase()): TemplateSpec {
-        fun bar(idx: Int, x1: Double, y1: Double, x2: Double, y2: Double, label: String) =
-            CadBar(
-                id = "$idPrefix-$idx",
-                start = Point2D(x1, y1),
-                end = Point2D(x2, y2),
-                label = label,
-            )
+        fun bar(
+            idx: Int,
+            x1: Double,
+            y1: Double,
+            x2: Double,
+            y2: Double,
+            label: String,
+            curveHeightIn: Double = 0.0,
+        ) = CadBar(
+            id = "$idPrefix-$idx",
+            start = Point2D(x1, y1),
+            end = Point2D(x2, y2),
+            label = label,
+            curveHeightIn = curveHeightIn,
+        )
 
         return when (type) {
             FrameTemplateType.BLANK -> TemplateSpec(type, "Custom Frame", 5.0, 3.0, emptyList())
@@ -137,6 +147,48 @@ object CadEngine {
                     bar(6, 0.0, 12.0, 36.0, 12.0, "Middle Bar"),
                 ),
             )
+
+            // Arch Door Frame: 3'-6" × 7'-0" total (6'-0" straight jambs + 1'-0" gentle arch top)
+            FrameTemplateType.ARCH_DOOR -> TemplateSpec(
+                type,
+                "Arch Door Frame",
+                5.0,
+                3.0,
+                listOf(
+                    bar(1, 0.0, 0.0, 0.0, 72.0, "Left Jamb"),
+                    bar(2, 0.0, 72.0, 42.0, 72.0, "Top Arch", curveHeightIn = 12.0),
+                    bar(3, 42.0, 72.0, 42.0, 0.0, "Right Jamb"),
+                ),
+            )
+
+            // Half-Round Semicircle Top Door: 3'-6" × 7'-0" total (5'-3" jambs + 1'-9" semicircle arch)
+            FrameTemplateType.HALF_ROUND_DOOR -> TemplateSpec(
+                type,
+                "Round Top Door",
+                5.0,
+                3.0,
+                listOf(
+                    bar(1, 0.0, 0.0, 0.0, 63.0, "Left Jamb"),
+                    bar(2, 0.0, 63.0, 42.0, 63.0, "Round Arch", curveHeightIn = 21.0),
+                    bar(3, 42.0, 63.0, 42.0, 0.0, "Right Jamb"),
+                    bar(4, 0.0, 63.0, 42.0, 63.0, "Transom Rail"),
+                ),
+            )
+
+            // Arch Window: 4'-0" × 4'-6" total (3'-6" sides + 1'-0" top arch + center mullion)
+            FrameTemplateType.ARCH_WINDOW -> TemplateSpec(
+                type,
+                "Arch Window",
+                4.0,
+                3.0,
+                listOf(
+                    bar(1, 0.0, 0.0, 0.0, 42.0, "Left Side"),
+                    bar(2, 0.0, 42.0, 48.0, 42.0, "Top Arch", curveHeightIn = 12.0),
+                    bar(3, 48.0, 42.0, 48.0, 0.0, "Right Side"),
+                    bar(4, 48.0, 0.0, 0.0, 0.0, "Bottom Sill"),
+                    bar(5, 24.0, 0.0, 24.0, 54.0, "Center Bar"),
+                ),
+            )
         }
     }
 
@@ -220,16 +272,16 @@ object CadEngine {
                 return SnapResult(bestPt, SnapType.INTERSECTION, null, buildAlignmentGuides(bestPt, filteredBars))
             }
 
-            // 4. OSNAP: Nearest point on bar interior (T-Joint connection!)
+            // 4. OSNAP: Nearest point on bar interior (supports curves & T-Joint connections!)
             bestPt = null
             bestDist = snapRadiusIn * 0.72
             bestBarId = null
             for (b in filteredBars) {
-                val (proj, d) = CadMath.projectOntoSegment(rawWorld, b.start, b.end)
+                val (proj, d) = CadMath.projectOntoBar(rawWorld, b)
                 if (anchor != null && proj.distanceTo(anchor) < 0.25) continue
                 if (d < bestDist) {
                     // Snap projection along grid along the bar if convenient, else pure foot
-                    val candidate = if (gridSnapEnabled) snapAlongBarIfClose(proj, b, gridStepIn, snapRadiusIn * 0.35) else proj
+                    val candidate = if (gridSnapEnabled && !b.isCurved) snapAlongBarIfClose(proj, b, gridStepIn, snapRadiusIn * 0.35) else proj
                     bestDist = d
                     bestPt = candidate
                     bestBarId = b.id
@@ -394,12 +446,19 @@ object CadEngine {
             endCluster[i] = addVertex(b.end, b.id)
         }
 
-        // Detect T-junctions: an endpoint landing on the interior of another bar
+        // Detect T-junctions: an endpoint landing on the interior of another bar (straight or curved)
         for (c in clusters) {
             val p = c.point
             for (b in bars) {
                 if (b.id in c.barIds) continue
-                if (CadMath.isPointOnSegmentInterior(p, b.start, b.end, JOINT_TOLERANCE_IN)) {
+                val onBar = if (b.isCurved) {
+                    p.distanceTo(b.start) > JOINT_TOLERANCE_IN &&
+                        p.distanceTo(b.end) > JOINT_TOLERANCE_IN &&
+                        CadMath.projectOntoBar(p, b).second <= JOINT_TOLERANCE_IN
+                } else {
+                    CadMath.isPointOnSegmentInterior(p, b.start, b.end, JOINT_TOLERANCE_IN)
+                }
+                if (onBar) {
                     c.barIds += b.id
                     c.extraTeeCount += 1
                 }
@@ -480,7 +539,7 @@ object CadEngine {
     }
 
     /**
-     * Hit-test the closest bar to [worldPt] within screen-space tolerance [hitRadiusDp].
+     * Hit-test the closest bar (straight or curved) to [worldPt] within screen-space tolerance [hitRadiusDp].
      */
     fun hitTestBar(
         worldPt: Point2D,
@@ -493,13 +552,200 @@ object CadEngine {
         var best: CadBar? = null
         var bestDist = tol
         for (b in bars.asReversed()) {
-            val (_, d) = CadMath.projectOntoSegment(worldPt, b.start, b.end)
+            val (_, d) = CadMath.projectOntoBar(worldPt, b)
             if (d <= bestDist) {
                 bestDist = d
                 best = b
             }
         }
         return best
+    }
+
+    /** True if cursor hits a selected bar's center curve/arch grip handle. */
+    fun hitTestCurveGrip(
+        worldPt: Point2D,
+        bar: CadBar,
+        pxPerInch: Float,
+        gripRadiusDp: Float = 24f,
+        density: Float = 2.75f,
+    ): Boolean {
+        val tol = ((gripRadiusDp * density) / max(pxPerInch, 1f)).toDouble().coerceIn(1.5, 12.0)
+        return worldPt.distanceTo(bar.arcApex) <= tol
+    }
+
+    /** Computes signed curve height (sagitta in inches) from a dragged apex point. */
+    fun curveHeightFromDragPoint(bar: CadBar, dragPt: Point2D, snapHalfInch: Boolean = true): Double {
+        val mid = bar.chordMidpoint
+        val n = bar.chordNormal
+        val raw = (dragPt.x - mid.x) * n.x + (dragPt.y - mid.y) * n.y
+        val maxBulge = max(6.0, bar.chordLengthIn * 0.9)
+        val clamped = raw.coerceIn(-maxBulge, maxBulge)
+        val snapped = if (snapHalfInch) round(clamped * 2.0) / 2.0 else clamped
+        return if (abs(snapped) < 0.75) 0.0 else snapped
+    }
+
+    /** Updates the signed curve/arch sagitta of a bar. */
+    fun setBarCurveHeight(bars: List<CadBar>, barId: String, curveHeightIn: Double): List<CadBar> {
+        return bars.map { b ->
+            if (b.id != barId) b
+            else b.copy(curveHeightIn = if (abs(curveHeightIn) < 0.25) 0.0 else curveHeightIn)
+        }
+    }
+
+    /**
+     * Places a parallel copy of [barId] at an exact perpendicular distance in real inches!
+     * Solves carpentry layouts like "put a horizontal line 2'-6" below the top rail".
+     */
+    fun offsetBar(
+        bars: List<CadBar>,
+        barId: String,
+        direction: OffsetDirection,
+        distanceIn: Double,
+        newId: String,
+    ): List<CadBar> {
+        val src = bars.firstOrNull { it.id == barId } ?: return bars
+        val d = max(0.5, distanceIn)
+        val shift = when (direction) {
+            OffsetDirection.BELOW -> Point2D(0.0, -d)
+            OffsetDirection.ABOVE -> Point2D(0.0, d)
+            OffsetDirection.LEFT -> Point2D(-d, 0.0)
+            OffsetDirection.RIGHT -> Point2D(d, 0.0)
+        }
+        val copy = CadBar(
+            id = newId,
+            start = src.start + shift,
+            end = src.end + shift,
+            label = when (direction) {
+                OffsetDirection.BELOW, OffsetDirection.ABOVE -> "Rail"
+                OffsetDirection.LEFT, OffsetDirection.RIGHT -> "Post"
+            },
+            curveHeightIn = src.curveHeightIn,
+        )
+        return bars + copy
+    }
+
+    /**
+     * Persistent clear-spacing dimensions between adjacent parallel horizontal bars
+     * and adjacent parallel vertical bars (so carpenters always see exact bay gaps like 2'-6").
+     */
+    fun computeParallelSpacings(bars: List<CadBar>): List<SpacingGuide> {
+        if (bars.size < 2) return emptyList()
+        val guides = mutableListOf<SpacingGuide>()
+
+        // 1. Horizontal bars sorted top-to-bottom / bottom-to-top
+        val hBars = bars.filter { it.isHorizontal }.sortedBy { it.start.y }
+        val hYs = mutableListOf<Double>()
+        for (hb in hBars) {
+            if (hYs.none { abs(it - hb.start.y) < 0.5 }) hYs += hb.start.y
+        }
+        for (i in 0 until hYs.size - 1) {
+            val y1 = hYs[i]
+            val y2 = hYs[i + 1]
+            val gap = y2 - y1
+            if (gap < 1.5) continue
+            val group1 = hBars.filter { abs(it.start.y - y1) < 0.5 }
+            val group2 = hBars.filter { abs(it.start.y - y2) < 0.5 }
+            val x1Min = group1.minOf { min(it.start.x, it.end.x) }
+            val x1Max = group1.maxOf { max(it.start.x, it.end.x) }
+            val x2Min = group2.minOf { min(it.start.x, it.end.x) }
+            val x2Max = group2.maxOf { max(it.start.x, it.end.x) }
+            val ovMin = max(x1Min, x2Min)
+            val ovMax = min(x1Max, x2Max)
+            if (ovMax - ovMin >= 2.0) {
+                val drawX = if (ovMax - ovMin >= 20.0) ovMax - 7.0 else (ovMin + ovMax) / 2.0
+                guides += SpacingGuide(
+                    from = Point2D(drawX, y1),
+                    to = Point2D(drawX, y2),
+                    distanceIn = gap,
+                    isVerticalGap = true,
+                    isLive = false,
+                )
+            }
+        }
+
+        // 2. Vertical bars sorted left-to-right
+        val vBars = bars.filter { it.isVertical }.sortedBy { it.start.x }
+        val vXs = mutableListOf<Double>()
+        for (vb in vBars) {
+            if (vXs.none { abs(it - vb.start.x) < 0.5 }) vXs += vb.start.x
+        }
+        for (i in 0 until vXs.size - 1) {
+            val x1 = vXs[i]
+            val x2 = vXs[i + 1]
+            val gap = x2 - x1
+            if (gap < 1.5) continue
+            val group1 = vBars.filter { abs(it.start.x - x1) < 0.5 }
+            val group2 = vBars.filter { abs(it.start.x - x2) < 0.5 }
+            val y1Min = group1.minOf { min(it.start.y, it.end.y) }
+            val y1Max = group1.maxOf { max(it.start.y, it.end.y) }
+            val y2Min = group2.minOf { min(it.start.y, it.end.y) }
+            val y2Max = group2.maxOf { max(it.start.y, it.end.y) }
+            val ovMin = max(y1Min, y2Min)
+            val ovMax = min(y1Max, y2Max)
+            if (ovMax - ovMin >= 2.0) {
+                val drawY = if (ovMax - ovMin >= 22.0) ovMin + 10.0 else (ovMin + ovMax) / 2.0
+                guides += SpacingGuide(
+                    from = Point2D(x1, drawY),
+                    to = Point2D(x2, drawY),
+                    distanceIn = gap,
+                    isVerticalGap = false,
+                    isLive = false,
+                )
+            }
+        }
+
+        return guides
+    }
+
+    /**
+     * Live perpendicular gap guides from cursor/preview point to the nearest horizontal bars
+     * ABOVE & BELOW and vertical bars LEFT & RIGHT.
+     * Lets a carpenter place a line exactly 2'-6" below any horizontal line by sight!
+     */
+    fun computeLiveCursorSpacings(
+        cursorPt: Point2D,
+        bars: List<CadBar>,
+        excludeBarId: String? = null,
+    ): List<SpacingGuide> {
+        val active = if (excludeBarId == null) bars else bars.filterNot { it.id == excludeBarId }
+        if (active.isEmpty()) return emptyList()
+        val guides = mutableListOf<SpacingGuide>()
+
+        // Nearest horizontal bar strictly ABOVE and strictly BELOW cursor (with generous X proximity)
+        val hBars = active.filter { it.isHorizontal }.filter { hb ->
+            val minX = min(hb.start.x, hb.end.x) - 18.0
+            val maxX = max(hb.start.x, hb.end.x) + 18.0
+            cursorPt.x in minX..maxX
+        }
+        val nearestAbove = hBars.filter { it.start.y - cursorPt.y > 0.75 }.minByOrNull { it.start.y - cursorPt.y }
+        val nearestBelow = hBars.filter { cursorPt.y - it.start.y > 0.75 }.minByOrNull { cursorPt.y - it.start.y }
+        nearestAbove?.let { hb ->
+            val gap = hb.start.y - cursorPt.y
+            guides += SpacingGuide(cursorPt, Point2D(cursorPt.x, hb.start.y), gap, isVerticalGap = true, isLive = true)
+        }
+        nearestBelow?.let { hb ->
+            val gap = cursorPt.y - hb.start.y
+            guides += SpacingGuide(Point2D(cursorPt.x, hb.start.y), cursorPt, gap, isVerticalGap = true, isLive = true)
+        }
+
+        // Nearest vertical bar strictly LEFT and strictly RIGHT of cursor
+        val vBars = active.filter { it.isVertical }.filter { vb ->
+            val minY = min(vb.start.y, vb.end.y) - 18.0
+            val maxY = max(vb.start.y, vb.end.y) + 18.0
+            cursorPt.y in minY..maxY
+        }
+        val nearestRight = vBars.filter { it.start.x - cursorPt.x > 0.75 }.minByOrNull { it.start.x - cursorPt.x }
+        val nearestLeft = vBars.filter { cursorPt.x - it.start.x > 0.75 }.minByOrNull { cursorPt.x - it.start.x }
+        nearestRight?.let { vb ->
+            val gap = vb.start.x - cursorPt.x
+            guides += SpacingGuide(cursorPt, Point2D(vb.start.x, cursorPt.y), gap, isVerticalGap = false, isLive = true)
+        }
+        nearestLeft?.let { vb ->
+            val gap = cursorPt.x - vb.start.x
+            guides += SpacingGuide(Point2D(vb.start.x, cursorPt.y), cursorPt, gap, isVerticalGap = false, isLive = true)
+        }
+
+        return guides
     }
 
     /** Returns pair (barId, isStart) if cursor hits a selected bar's grip handle. */
@@ -647,23 +893,26 @@ object CadEngine {
         return out
     }
 
-    /** Generates a human-friendly title based on bar count. */
+    /** Generates a human-friendly title based on bar count / curves. */
     fun autoFrameTitle(bars: List<CadBar>, templateHint: FrameTemplateType? = null): String {
         if (templateHint != null && templateHint != FrameTemplateType.BLANK && bars.isNotEmpty()) {
             return templateSpec(templateHint).title
         }
-        return when (bars.size) {
-            0 -> "Wood Frame"
-            3 -> "Wooden Door (U-Type)"
-            4 -> "Full Frame (4 pcs)"
+        val hasCurve = bars.any { it.isCurved }
+        return when {
+            bars.isEmpty() -> "Wood Frame"
+            hasCurve && bars.size == 3 -> "Arch Door Frame"
+            hasCurve -> "Curved Frame (${bars.size} pcs)"
+            bars.size == 3 -> "Wooden Door (U-Type)"
+            bars.size == 4 -> "Full Frame (4 pcs)"
             else -> "Wood Frame (${bars.size} pcs)"
         }
     }
 
-    /** Total bounding box (width, height) in real inches. */
+    /** Total bounding box (width, height) in real inches (includes curved arch crowns). */
     fun overallDimensions(bars: List<CadBar>): Pair<Double, Double> {
         if (bars.isEmpty()) return 0.0 to 0.0
-        val pts = bars.flatMap { listOf(it.start, it.end) }
+        val pts = bars.flatMap { it.geometryPoints }
         val (minPt, maxPt, _) = CadMath.boundsOf(pts)
         return (maxPt.x - minPt.x) to (maxPt.y - minPt.y)
     }

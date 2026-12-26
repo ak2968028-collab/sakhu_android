@@ -23,9 +23,9 @@ import androidx.compose.material.icons.outlined.DoorFront
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.ReceiptLong
-import androidx.compose.material.icons.outlined.ViewColumn
+import androidx.compose.material.icons.outlined.RoundedCorner
+import androidx.compose.material.icons.outlined.ViewQuilt
 import androidx.compose.material.icons.outlined.Window
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -175,8 +175,8 @@ fun HomeScreen(
                     )
                     ProductTile(
                         product = WoodCatalog[1],
-                        icon = Icons.Outlined.Window,
-                        accent = Color(0xFF0369A1),
+                        icon = Icons.Outlined.RoundedCorner,
+                        accent = Color(0xFF0284C7),
                         modifier = Modifier.weight(1f),
                         onClick = { onSelectProduct(WoodCatalog[1]) },
                     )
@@ -187,7 +187,7 @@ fun HomeScreen(
                 ) {
                     ProductTile(
                         product = WoodCatalog[2],
-                        icon = Icons.Outlined.ViewColumn,
+                        icon = Icons.Outlined.Window,
                         accent = AppColors.Accent,
                         modifier = Modifier.weight(1f),
                         onClick = { onSelectProduct(WoodCatalog[2]) },
@@ -241,13 +241,13 @@ fun HomeScreen(
                     onClick = { onNavigate(AppScreen.QUOTE) },
                 )
                 ToolTile(
-                    icon = Icons.Outlined.PhotoLibrary,
-                    label = "Photos",
-                    sub = "${state.photos.size}",
+                    icon = Icons.Outlined.ViewQuilt,
+                    label = "Catalogue",
+                    sub = "${state.allCatalogDesigns.size}",
                     bg = AppColors.Chip,
                     tint = AppColors.WoodDark,
                     modifier = Modifier.weight(1f),
-                    onClick = { onNavigate(AppScreen.PHOTOS) },
+                    onClick = { onNavigate(AppScreen.CATALOGUE) },
                 )
                 ToolTile(
                     icon = Icons.Outlined.LocationOn,

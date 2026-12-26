@@ -3,9 +3,11 @@ package com.sakhuwood.app
 import com.sakhuwood.app.cad.CadEngine
 import com.sakhuwood.app.cad.calculateTimberPrice
 import com.sakhuwood.app.cad.formatInr
+import com.sakhuwood.app.data.CatalogStore
 import com.sakhuwood.app.model.CadBar
 import com.sakhuwood.app.model.FrameTemplateType
 import com.sakhuwood.app.model.JointKind
+import com.sakhuwood.app.model.OffsetDirection
 import com.sakhuwood.app.model.Point2D
 import com.sakhuwood.app.model.SnapType
 import com.sakhuwood.app.model.formatFeetInches
@@ -13,6 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.PI
 
 class CadEngineTest {
 
@@ -105,5 +108,66 @@ class CadEngineTest {
 
         assertEquals("3'-6\"", formatFeetInches(42.0))
         assertEquals("12,34,567.50", formatInr(1234567.5))
+    }
+
+    @Test
+    fun curvedSemicircleBarComputesExactArcLengthAndApex() {
+        val arch = CadBar(
+            id = "arch1",
+            start = Point2D(0.0, 63.0),
+            end = Point2D(42.0, 63.0),
+            curveHeightIn = 21.0, // exact semicircle (radius 21")
+        )
+        assertTrue(arch.isCurved)
+        assertEquals(21.0, arch.arcRadiusIn!!, 0.01)
+        assertEquals(21.0, arch.arcApex.x, 0.01)
+        assertEquals(84.0, arch.arcApex.y, 0.01)
+        // Semicircle circumference = pi * radius = pi * 21
+        assertEquals(PI * 21.0, arch.lengthIn, 0.05)
+
+        val archDoor = CadEngine.templateSpec(FrameTemplateType.ARCH_DOOR)
+        val (w, h) = CadEngine.overallDimensions(archDoor.bars)
+        assertEquals(42.0, w, 0.01)
+        assertEquals(84.0, h, 0.5)
+    }
+
+    @Test
+    fun offsetBarAndSpacingGuidesMeasureExactTwoAndHalfFeetBelowHorizontalLine() {
+        val top = CadBar("top", Point2D(0.0, 84.0), Point2D(42.0, 84.0))
+        val updated = CadEngine.offsetBar(
+            bars = listOf(top),
+            barId = "top",
+            direction = OffsetDirection.BELOW,
+            distanceIn = 30.0, // 2'-6"
+            newId = "rail",
+        )
+        assertEquals(2, updated.size)
+        assertEquals(54.0, updated[1].start.y, 0.01)
+        assertEquals(54.0, updated[1].end.y, 0.01)
+
+        val parallel = CadEngine.computeParallelSpacings(updated)
+        assertEquals(1, parallel.size)
+        assertTrue(parallel[0].isVerticalGap)
+        assertEquals(30.0, parallel[0].distanceIn, 0.01)
+
+        val live = CadEngine.computeLiveCursorSpacings(Point2D(21.0, 54.0), listOf(top))
+        assertEquals(1, live.size)
+        assertEquals(30.0, live[0].distanceIn, 0.01)
+    }
+
+    @Test
+    fun curveGripDragConvertsStraightBarToArch() {
+        val bar = CadBar("b", Point2D(0.0, 72.0), Point2D(42.0, 72.0))
+        val rise = CadEngine.curveHeightFromDragPoint(bar, Point2D(21.0, 84.0))
+        assertEquals(12.0, rise, 0.01)
+        assertTrue(CadEngine.hitTestCurveGrip(Point2D(21.0, 72.0), bar, pxPerInch = 6f))
+    }
+
+    @Test
+    fun builtInCatalogueIncludesCurvesWithoutPhotos() {
+        val designs = CatalogStore.builtInDesigns()
+        assertTrue(designs.size >= 9)
+        assertTrue(designs.all { it.bars.isNotEmpty() })
+        assertTrue(designs.any { it.category == "Curves" && it.bars.any { b -> b.isCurved } })
     }
 }

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Today
+import androidx.compose.material.icons.outlined.ViewQuilt
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -117,6 +119,7 @@ fun QuotationScreen(
     var showAddRowSheet by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<QuotationItem?>(null) }
+    var catalogSaveItem by remember { mutableStateOf<QuotationItem?>(null) }
     var previewPdfFile by remember { mutableStateOf<File?>(null) }
     var pageIndex by remember { mutableIntStateOf(0) }
 
@@ -363,6 +366,7 @@ fun QuotationScreen(
                             number = globalIdx,
                             item = item,
                             onEdit = { editingItem = item },
+                            onSaveToCatalog = { catalogSaveItem = item },
                             onDelete = { vm.removeItem(item.id) },
                             modifier = Modifier.weight(1f),
                         )
@@ -410,23 +414,36 @@ fun QuotationScreen(
             }
         }
 
-        // 3. Compact Bottom CTA Bar (Draw Another Frame)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        // 3. Compact Bottom CTA Bar (Draw Another Frame / From Catalogue / Add Row)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
             PillButton(
-                label = "Draw Another Frame",
+                label = "Draw Frame",
                 icon = Icons.Outlined.Edit,
                 background = AppColors.WoodDark,
                 height = 44.dp,
-                modifier = Modifier.weight(1f),
+                fontSize = 11.8f,
+                modifier = Modifier.weight(1.1f),
                 onClick = onOpenDraw,
             )
             PillButton(
-                label = "Add Row",
+                label = "Catalogue",
+                icon = Icons.Outlined.ViewQuilt,
+                background = AppColors.Warm,
+                foreground = AppColors.WoodDark,
+                borderColor = AppColors.Border,
+                height = 44.dp,
+                fontSize = 11.8f,
+                modifier = Modifier.weight(1f),
+                onClick = { vm.navigate(com.sakhuwood.app.model.AppScreen.CATALOGUE) },
+            )
+            PillButton(
+                label = "Row",
                 icon = Icons.Outlined.Add,
                 background = Color.White,
                 foreground = AppColors.WoodDark,
                 borderColor = AppColors.Border,
                 height = 44.dp,
+                fontSize = 11.8f,
                 onClick = { showAddRowSheet = true },
             )
         }
@@ -465,7 +482,26 @@ fun QuotationScreen(
                 vm.updateItemRate(editTarget.id, r)
                 editingItem = null
             },
+            onSaveToCatalog = if (editTarget.bars.isNotEmpty()) {
+                {
+                    editingItem = null
+                    catalogSaveItem = editTarget
+                }
+            } else null,
             onDismiss = { editingItem = null },
+        )
+    }
+
+    val catItem = catalogSaveItem
+    if (catItem != null) {
+        SaveToCatalogDialog(
+            defaultName = catItem.description,
+            defaultCategory = if (catItem.bars.any { it.isCurved }) "Curves" else "Custom",
+            onSave = { name, category ->
+                vm.saveQuoteItemToCatalog(catItem, name, category)
+                catalogSaveItem = null
+            },
+            onDismiss = { catalogSaveItem = null },
         )
     }
 
@@ -515,6 +551,7 @@ private fun QuotationItemRow(
     number: Int,
     item: QuotationItem,
     onEdit: () -> Unit,
+    onSaveToCatalog: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -573,8 +610,13 @@ private fun QuotationItemRow(
                 color = AppColors.Muted,
             )
         }
-        IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-            Icon(Icons.Outlined.DeleteOutline, "Delete", tint = AppColors.Danger, modifier = Modifier.size(18.dp))
+        if (item.bars.isNotEmpty()) {
+            IconButton(onClick = onSaveToCatalog, modifier = Modifier.size(30.dp)) {
+                Icon(Icons.Outlined.BookmarkAdd, "Save to Catalogue", tint = AppColors.WoodDark, modifier = Modifier.size(17.dp))
+            }
+        }
+        IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
+            Icon(Icons.Outlined.DeleteOutline, "Delete", tint = AppColors.Danger, modifier = Modifier.size(17.dp))
         }
     }
 }
@@ -710,6 +752,7 @@ private fun AddCustomRowSheet(
 private fun EditItemDialog(
     item: QuotationItem,
     onSave: (qty: Int, rate: Double) -> Unit,
+    onSaveToCatalog: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     var qtyTxt by remember { mutableStateOf(item.qty.toString()) }
@@ -719,9 +762,23 @@ private fun EditItemDialog(
         containerColor = Color.White,
         title = { Text(item.description, fontWeight = FontWeight.Black, color = AppColors.WoodDark, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CompactNumberField(qtyTxt, { qtyTxt = it }, "Qty", Modifier.weight(0.8f), integer = true)
-                CompactNumberField(rateTxt, { rateTxt = it }, "Rate (₹)", Modifier.weight(1.2f))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CompactNumberField(qtyTxt, { qtyTxt = it }, "Qty", Modifier.weight(0.8f), integer = true)
+                    CompactNumberField(rateTxt, { rateTxt = it }, "Rate (₹)", Modifier.weight(1.2f))
+                }
+                if (onSaveToCatalog != null) {
+                    PillButton(
+                        label = "Save to Design Catalogue",
+                        icon = Icons.Outlined.BookmarkAdd,
+                        background = AppColors.Warm,
+                        foreground = AppColors.WoodDark,
+                        borderColor = AppColors.Border,
+                        height = 38.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onSaveToCatalog,
+                    )
+                }
             }
         },
         confirmButton = {

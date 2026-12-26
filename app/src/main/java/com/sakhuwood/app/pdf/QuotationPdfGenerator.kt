@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
@@ -24,6 +25,7 @@ import java.io.FileOutputStream
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -531,7 +533,7 @@ object QuotationPdfGenerator {
             return
         }
 
-        val pts = item.bars.flatMap { listOf(it.start, it.end) }
+        val pts = item.bars.flatMap { it.geometryPoints }
         val (minPt, maxPt, _) = CadMath.boundsOf(pts)
         val spanW = max(12.0, maxPt.x - minPt.x)
         val spanH = max(12.0, maxPt.y - minPt.y)
@@ -546,19 +548,24 @@ object QuotationPdfGenerator {
         // Subtle graph background
         canvas.drawRect(drawRect, Paint().apply { color = 0xFFFFFDF9.toInt() })
 
-        // Draw proportional timber bars
+        // Draw proportional timber bars (supports straight & curved circular arcs!)
         val woodPx = (item.breadthIn.toFloat() * scale).coerceIn(3.5f, 10f)
         val pFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
             color = COLOR_WOOD_FILL
             strokeWidth = woodPx
             strokeCap = Paint.Cap.SQUARE
+            strokeJoin = Paint.Join.ROUND
         }
         val pOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
             color = COLOR_WOOD_DARK
             strokeWidth = woodPx + 1.4f
             strokeCap = Paint.Cap.SQUARE
+            strokeJoin = Paint.Join.ROUND
         }
         val pCenter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
             color = COLOR_WOOD_DARK
             strokeWidth = 0.45f
             pathEffect = DashPathEffect(floatArrayOf(3f, 2f), 0f)
@@ -573,15 +580,46 @@ object QuotationPdfGenerator {
             color = 0xF0FFFFFF.toInt()
         }
 
+        val paths = item.bars.map { b ->
+            val sampled = b.samplePoints(if (b.isCurved) 24 else 2)
+            Path().apply {
+                sampled.forEachIndexed { idx, pt ->
+                    if (idx == 0) moveTo(toX(pt.x), toY(pt.y)) else lineTo(toX(pt.x), toY(pt.y))
+                }
+            }
+        }
+
         // First outline pass, then fill pass so corners look cleanly mitered/joined
-        for (b in item.bars) {
-            canvas.drawLine(toX(b.start.x), toY(b.start.y), toX(b.end.x), toY(b.end.y), pOutline)
+        for (path in paths) canvas.drawPath(path, pOutline)
+        for (path in paths) canvas.drawPath(path, pFill)
+        for (path in paths) canvas.drawPath(path, pCenter)
+
+        // Clear-spacing gap dimensions between parallel horizontal & vertical bars
+        val spacings = CadEngine.computeParallelSpacings(item.bars)
+        val pSpaceLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF0284C7.toInt()
+            strokeWidth = 0.55f
+            pathEffect = DashPathEffect(floatArrayOf(2.5f, 2f), 0f)
         }
-        for (b in item.bars) {
-            canvas.drawLine(toX(b.start.x), toY(b.start.y), toX(b.end.x), toY(b.end.y), pFill)
+        val pSpaceTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = bold
+            textSize = 5.4f
+            color = 0xFF0284C7.toInt()
+            textAlign = Paint.Align.CENTER
         }
-        for (b in item.bars) {
-            canvas.drawLine(toX(b.start.x), toY(b.start.y), toX(b.end.x), toY(b.end.y), pCenter)
+        for (g in spacings) {
+            val x1 = toX(g.from.x)
+            val y1 = toY(g.from.y)
+            val x2 = toX(g.to.x)
+            val y2 = toY(g.to.y)
+            if (hypot((x2 - x1).toDouble(), (y2 - y1).toDouble()) < 16.0) continue
+            canvas.drawLine(x1, y1, x2, y2, pSpaceLine)
+            val txt = formatFeetInches(g.distanceIn)
+            val mx = (x1 + x2) / 2f
+            val my = (y1 + y2) / 2f
+            val tw = pSpaceTxt.measureText(txt)
+            canvas.drawRoundRect(RectF(mx - tw / 2f - 1.8f, my - 4.5f, mx + tw / 2f + 1.8f, my + 2.0f), 1.5f, 1.5f, pLabelBg)
+            canvas.drawText(txt, mx, my + 0.6f, pSpaceTxt)
         }
 
         // Connectivity joint dots
@@ -598,11 +636,11 @@ object QuotationPdfGenerator {
         item.bars.forEachIndexed { idx, b ->
             val mx = toX(b.midpoint.x)
             val my = toY(b.midpoint.y)
-            val text = "#${idx + 1}: ${formatBarLength(b)}"
+            val text = if (b.isCurved) "#${idx + 1}: ⌒${formatBarLength(b)}" else "#${idx + 1}: ${formatBarLength(b)}"
             val tw = pLabel.measureText(text)
             val angle = atan2(-(b.end.y - b.start.y), b.end.x - b.start.x)
-            val nx = -sin(angle).toFloat() * (woodPx / 2f + 7f)
-            val ny = cos(angle).toFloat() * (woodPx / 2f + 7f)
+            val nx = if (b.isCurved) 0f else -sin(angle).toFloat() * (woodPx / 2f + 7f)
+            val ny = if (b.isCurved) -(woodPx / 2f + 8f) else cos(angle).toFloat() * (woodPx / 2f + 7f)
             val lx = mx + nx
             val ly = my + ny
             val bg = RectF(lx - tw / 2f - 2f, ly - 5.5f, lx + tw / 2f + 2f, ly + 2.2f)
