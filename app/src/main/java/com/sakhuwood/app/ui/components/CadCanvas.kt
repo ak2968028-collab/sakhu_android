@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -142,18 +144,23 @@ fun CadCanvas(
     fun fitToView(bars: List<CadBar>, size: IntSize) {
         if (size.width <= 0 || size.height <= 0) return
         val drawW = (size.width - rulerSizePx).coerceAtLeast(100f)
-        val drawH = (size.height - rulerSizePx).coerceAtLeast(100f)
+        // Leave clear breathing room below floating pills at top AND above bottom dock
+        val topClearPx = 68f * density
+        val botClearPx = 28f * density
+        val rightClearPx = 46f * density
+        val availW = (drawW - rightClearPx).coerceAtLeast(80f)
+        val availH = (size.height - rulerSizePx - topClearPx - botClearPx).coerceAtLeast(80f)
         val (minPt, maxPt, hasBars) = CadMath.boundsOf(bars.flatMap { it.geometryPoints })
         val spanW = if (hasBars) max(24.0, maxPt.x - minPt.x) else 48.0
         val spanH = if (hasBars) max(24.0, maxPt.y - minPt.y) else 84.0
-        val padFactor = 0.64f // leaves roomy margins for dimension lines & HUD chips
-        val newScale = min(drawW * padFactor / spanW.toFloat(), drawH * padFactor / spanH.toFloat())
+        val padFactor = 0.72f
+        val newScale = min(availW * padFactor / spanW.toFloat(), availH * padFactor / spanH.toFloat())
             .coerceIn(1.5f, 36f)
         val cx = if (hasBars) (minPt.x + maxPt.x) / 2.0 else 24.0
         val cy = if (hasBars) (minPt.y + maxPt.y) / 2.0 else 42.0
         pxPerInch = newScale
-        originX = drawW / 2f - (cx * newScale).toFloat()
-        originY = drawH / 2f + (cy * newScale).toFloat()
+        originX = (availW / 2f) - (cx * newScale).toFloat()
+        originY = topClearPx + (availH / 2f) + (cy * newScale).toFloat()
     }
 
     // Auto-fit when canvas first measures or user presses Fit / loads a template
@@ -169,6 +176,7 @@ fun CadCanvas(
     Canvas(
         modifier = modifier
             .fillMaxSize()
+            .clipToBounds()
             .onSizeChanged { canvasSize = it }
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -484,6 +492,9 @@ fun CadCanvas(
         // 1. Drafting paper background
         drawRect(color = AppColors.CadBg, size = size)
 
+        // 2..12: Strictly clip all drafting geometry & labels inside the ruler frame so nothing EVER bleeds over header or rulers!
+        clipRect(left = rulerSizePx, top = rulerSizePx, right = w, bottom = h) {
+
         // 2. Adaptive real-scale grid (clipped inside ruler frame)
         drawRealScaleGrid(
             w = w,
@@ -733,6 +744,7 @@ fun CadCanvas(
                 drawText("Origin (0', 0') at orange floor line • Pinch to zoom", cx, cy + 12f * density, textPaints.hintSub)
             }
         }
+        } // end clipRect
 
         // 13. Top & Left Architectural Real-Scale Rulers (drawn on top so grid never bleeds over!)
         drawRulers(

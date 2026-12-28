@@ -95,7 +95,7 @@ data class AppUiState(
             val live = QuotationItem(
                 id = LIVE_ITEM_ID,
                 description = cad.frameTitle,
-                sizeLine = "${formatFeetInches(cad.totalLengthIn)} Total (${cad.bars.size} pcs)",
+                sizeLine = "Total Len: ${formatFeetInches(cad.totalLengthIn)}",
                 sectionLabel = cad.sectionLabel,
                 widthIn = cad.widthIn,
                 breadthIn = cad.breadthIn,
@@ -652,7 +652,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val item = QuotationItem(
             id = nextId("item"),
             description = design.name,
-            sizeLine = "${formatFeetInches(totalIn)} Total (${design.bars.size} pcs)",
+            sizeLine = "Total Len: ${formatFeetInches(totalIn)}",
             sectionLabel = "${fmtDim(design.widthIn)}\" × ${fmtDim(design.breadthIn)}\"",
             widthIn = design.widthIn,
             breadthIn = design.breadthIn,
@@ -685,7 +685,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val item = QuotationItem(
             id = nextId("item"),
             description = s.cad.frameTitle,
-            sizeLine = "${formatFeetInches(s.cad.totalLengthIn)} Total (${s.cad.bars.size} pcs)",
+            sizeLine = "Total Len: ${formatFeetInches(s.cad.totalLengthIn)}",
             sectionLabel = s.cad.sectionLabel,
             widthIn = s.cad.widthIn,
             breadthIn = s.cad.breadthIn,

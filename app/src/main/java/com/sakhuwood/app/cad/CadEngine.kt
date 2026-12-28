@@ -920,10 +920,10 @@ object CadEngine {
         return when {
             bars.isEmpty() -> "Wood Frame"
             hasCurve && bars.size == 3 -> "Arch Door Frame"
-            hasCurve -> "Curved Frame (${bars.size} pcs)"
+            hasCurve -> "Curved Frame (${bars.size} lines)"
             bars.size == 3 -> "Wooden Door (U-Type)"
-            bars.size == 4 -> "Full Frame (4 pcs)"
-            else -> "Wood Frame (${bars.size} pcs)"
+            bars.size == 4 -> "Full Frame"
+            else -> "Wood Frame (${bars.size} lines)"
         }
     }
 

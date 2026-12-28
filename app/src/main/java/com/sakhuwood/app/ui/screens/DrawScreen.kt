@@ -68,12 +68,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -139,7 +141,9 @@ fun DrawScreen(
         Surface(
             color = AppColors.Surface,
             shadowElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .zIndex(2f),
         ) {
             Row(
                 modifier = Modifier
@@ -189,7 +193,7 @@ fun DrawScreen(
                         )
                     }
                     Text(
-                        text = "${cad.bars.size} pcs • ${formatFeetInches(cad.totalLengthIn)} • ₹${formatInr(calc.priceTotal, false)}",
+                        text = "${cad.bars.size} ${if (cad.bars.size == 1) "line" else "lines"} • ${formatFeetInches(cad.totalLengthIn)} • ₹${formatInr(calc.priceTotal, false)}",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = AppColors.Accent,
@@ -247,7 +251,8 @@ fun DrawScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
+                .clipToBounds(),
         ) {
             CadCanvas(
                 cad = cad,
@@ -490,7 +495,9 @@ fun DrawScreen(
         Surface(
             color = AppColors.Surface,
             shadowElevation = 6.dp,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .zIndex(2f),
         ) {
             Row(
                 modifier = Modifier
@@ -1606,7 +1613,7 @@ fun SingleWoodCalcSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("${formatCft(calc.cftTotal)} CFT @ ₹${formatInr(ratePerCft, false)}", fontSize = 11.sp, color = AppColors.Gold)
-                        Text("$q ${if (q == 1) "piece" else "pieces"}", fontSize = 10.sp, color = Color.White.copy(alpha = 0.7f))
+                        Text("Qty: $q", fontSize = 10.sp, color = Color.White.copy(alpha = 0.7f))
                     }
                     Text("₹${formatInr(calc.priceTotal)}", fontSize = 22.sp, fontWeight = FontWeight.Black, color = Color.White)
                 }

@@ -683,7 +683,7 @@ private fun DesignActionSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(design.name, fontSize = 17.sp, fontWeight = FontWeight.Black, color = AppColors.WoodDark)
                     Text(
-                        "${formatFeetInches(w)} × ${formatFeetInches(h)} • ${design.bars.size} pcs • ${formatFeetInches(totalIn)}",
+                        "${formatFeetInches(w)} × ${formatFeetInches(h)} • ${design.bars.size} lines • ${formatFeetInches(totalIn)}",
                         fontSize = 11.5.sp,
                         color = AppColors.Muted,
                     )
@@ -857,7 +857,7 @@ private fun AddToCatalogueSheet(
                             Spacer(Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(design.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink, maxLines = 1)
-                                Text("${design.category} • ${design.bars.size} pcs", fontSize = 10.sp, color = AppColors.Muted)
+                                Text("${design.category} • ${design.bars.size} lines", fontSize = 10.sp, color = AppColors.Muted)
                             }
                             Icon(Icons.Outlined.ContentCopy, null, tint = AppColors.WoodDark, modifier = Modifier.size(17.dp))
                         }
