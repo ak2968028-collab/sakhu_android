@@ -810,7 +810,7 @@ private fun BarDimensionSheet(
     var ftTxt by remember(bar.id) { mutableStateOf(initFt.toString()) }
     var inTxt by remember(bar.id) { mutableStateOf(fmtDim(initIn)) }
     var stretchConnected by remember { mutableStateOf(true) }
-    var curveRiseIn by remember(bar.id, bar.curveHeightIn) { mutableStateOf(bar.curveHeightIn) }
+    var curveRiseIn by remember(bar.id, bar.curveHeightIn) { mutableStateOf(bar.effectiveCurveHeightIn) }
 
     val totalIn = max(1.0, (ftTxt.toIntOrNull() ?: 0) * 12.0 + CadMath.parseDoubleOr(inTxt, 0.0))
     val previewCurved = bar.copy(curveHeightIn = curveRiseIn)
@@ -865,7 +865,8 @@ private fun BarDimensionSheet(
                 )
             }
 
-            // ---- Curve / Arch Controls ----
+            // ---- Curve / Arch Controls (capped to true hemisphere: max rise = half width) ----
+            val maxRise = (bar.chordLengthIn / 2.0).coerceAtLeast(1.0)
             Surface(
                 color = AppColors.WarmCard,
                 shape = RoundedCornerShape(12.dp),
@@ -880,9 +881,9 @@ private fun BarDimensionSheet(
                         Icon(Icons.Outlined.RoundedCorner, null, tint = AppColors.CadSnapMid, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
                         Text(
-                            text = if (kotlin.math.abs(curveRiseIn) < 0.25) "Curve / Arch: Straight"
-                            else "Curve / Arch: ${formatFeetInches(kotlin.math.abs(curveRiseIn))} Rise",
-                            fontSize = 12.sp,
+                            text = if (kotlin.math.abs(curveRiseIn) < 0.25) "Curve: Flat  (Max Hemi: ${formatFeetInches(maxRise)})"
+                            else "Curve: ${formatFeetInches(kotlin.math.abs(curveRiseIn))} / ${formatFeetInches(maxRise)}",
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = AppColors.WoodDark,
                             modifier = Modifier.weight(1f),
@@ -910,12 +911,13 @@ private fun BarDimensionSheet(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
                         val sign = if (curveRiseIn < 0) -1.0 else if (bar.end.x < bar.start.x - 0.5 && kotlin.math.abs(bar.end.y - bar.start.y) < 1.0) -1.0 else 1.0
-                        val semi = (bar.chordLengthIn / 2.0).roundToInt().toDouble().coerceAtLeast(3.0)
+                        val lowRise = (bar.chordLengthIn * 0.25).coerceAtLeast(1.0)
+                        val midRise = (bar.chordLengthIn * 0.375).coerceAtLeast(1.5)
                         val curvePresets = listOf(
                             "Flat" to 0.0,
-                            "6\"" to 6.0 * sign,
-                            "1'-0\"" to 12.0 * sign,
-                            "Round" to semi * sign,
+                            "Low" to lowRise * sign,
+                            "Mid" to midRise * sign,
+                            "Hemi" to maxRise * sign,
                         )
                         curvePresets.forEach { (lbl, valIn) ->
                             val sel = kotlin.math.abs(curveRiseIn - valIn) < 0.4
@@ -939,7 +941,8 @@ private fun BarDimensionSheet(
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(1.dp, AppColors.Border),
                             onClick = {
-                                curveRiseIn -= 2.0
+                                val next = (kotlin.math.abs(curveRiseIn) - 2.0).coerceIn(0.0, maxRise)
+                                curveRiseIn = if (next < 0.25) 0.0 else next * sign
                                 onApplyCurve(curveRiseIn)
                             },
                             modifier = Modifier.size(width = 34.dp, height = 32.dp),
@@ -949,7 +952,8 @@ private fun BarDimensionSheet(
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(1.dp, AppColors.Border),
                             onClick = {
-                                curveRiseIn += 2.0
+                                val next = (kotlin.math.abs(curveRiseIn) + 2.0).coerceIn(0.0, maxRise)
+                                curveRiseIn = next * sign
                                 onApplyCurve(curveRiseIn)
                             },
                             modifier = Modifier.size(width = 34.dp, height = 32.dp),

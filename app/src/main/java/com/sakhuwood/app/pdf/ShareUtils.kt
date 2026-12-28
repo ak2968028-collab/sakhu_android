@@ -109,6 +109,22 @@ object ShareUtils {
         context.startActivity(chooser)
     }
 
+    /** Opens Android system share sheet with an exported catalogue JSON file attached. */
+    fun shareJsonFile(context: Context, jsonFile: File, captionText: String = "Sakhu Wood Design Catalogue") {
+        val uri = getPdfUri(context, jsonFile)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            if (captionText.isNotBlank()) putExtra(Intent.EXTRA_TEXT, captionText)
+            clipData = ClipData.newUri(context.contentResolver, jsonFile.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(send, "Share Catalogue File").apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(chooser)
+    }
+
     /** Sends formatted text quotation straight to WhatsApp. */
     fun shareTextOnWhatsApp(context: Context, text: String, customerPhone: String = "") {
         val digits = customerPhone.filter { it.isDigit() }

@@ -300,7 +300,7 @@ fun CadCanvas(
                                             snapType = SnapType.NONE,
                                             previewLengthIn = updatedBar.lengthIn,
                                             customLabel = if (kotlin.math.abs(h) < 0.25) "STRAIGHT • ${formatFeetInches(updatedBar.lengthIn)}"
-                                            else "ARCH ${formatFeetInches(kotlin.math.abs(h))} • LEN ${formatFeetInches(updatedBar.lengthIn)}",
+                                            else "CURVE ${formatFeetInches(kotlin.math.abs(h))} / ${formatFeetInches(updatedBar.maxCurveHeightIn)} • LEN ${formatFeetInches(updatedBar.lengthIn)}",
                                         )
                                     )
                                 } else {
@@ -709,7 +709,7 @@ fun CadCanvas(
                 val len = previewBar.lengthIn
                 val deg = angleDeg(previewStart, snap.point).roundToInt()
                 val label = if (isArcPreview) {
-                    "ARC ${formatFeetInches(len)} • Rise ${formatFeetInches(abs(previewBar.curveHeightIn))}"
+                    "HEMI ${formatFeetInches(len)} • Rise ${formatFeetInches(abs(previewBar.effectiveCurveHeightIn))}"
                 } else {
                     "${formatFeetInches(len)}  ∠$deg°" +
                         if (snap.type == SnapType.ENDPOINT || snap.type == SnapType.ON_BAR) "  ● LINK" else ""
@@ -901,13 +901,12 @@ private fun buildBarPath(bar: CadBar, worldToScreen: (Point2D) -> Offset): Path 
     return path
 }
 
-/** Smart default arch rise: always bows UPWARD for horizontal bars, ~28% of span (e.g. ~12" for 42" door). */
+/** Default arch rise: exact hemisphere (semicircle, half the chord width) curving UPWARD for horizontal bars. */
 private fun defaultCurveRise(start: Point2D, end: Point2D): Double {
     val chord = start.distanceTo(end)
-    val mag = (chord * 0.28).coerceIn(3.0, 24.0)
-    val rounded = (mag * 2.0).roundToInt() / 2.0
-    // If drawing right-to-left horizontally, negate so the arch STILL rises upward naturally!
-    return if (end.x < start.x - 0.5 && abs(end.y - start.y) < abs(end.x - start.x)) -rounded else rounded
+    val mag = (chord / 2.0).coerceAtLeast(0.5)
+    // If drawing right-to-left horizontally, negate so the hemisphere STILL rises upward naturally!
+    return if (end.x < start.x - 0.5 && abs(end.y - start.y) < abs(end.x - start.x)) -mag else mag
 }
 
 private fun DrawScope.drawSpacingGuide(
@@ -1017,8 +1016,8 @@ private fun DrawScope.drawBarDimensionPill(
     val p1 = worldToScreen(bar.start)
     val p2 = worldToScreen(bar.end)
     val angle = atan2(p2.y - p1.y, p2.x - p1.x)
-    val nx = if (bar.isCurved) -bar.chordNormal.x.toFloat() * (if (bar.curveHeightIn >= 0) -1f else 1f) else -sin(angle)
-    val ny = if (bar.isCurved) bar.chordNormal.y.toFloat() * (if (bar.curveHeightIn >= 0) -1f else 1f) else cos(angle)
+    val nx = if (bar.isCurved) -bar.chordNormal.x.toFloat() * (if (bar.effectiveCurveHeightIn >= 0) -1f else 1f) else -sin(angle)
+    val ny = if (bar.isCurved) bar.chordNormal.y.toFloat() * (if (bar.effectiveCurveHeightIn >= 0) -1f else 1f) else cos(angle)
     val lx = mid.x + nx * offsetPx
     val ly = mid.y + ny * offsetPx
     val txt = if (bar.isCurved) {

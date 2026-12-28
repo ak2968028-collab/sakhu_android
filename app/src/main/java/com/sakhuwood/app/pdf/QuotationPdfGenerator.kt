@@ -15,7 +15,6 @@ import com.sakhuwood.app.cad.formatCft
 import com.sakhuwood.app.cad.formatInr
 import com.sakhuwood.app.data.BankDetails
 import com.sakhuwood.app.data.ShopInfo
-import com.sakhuwood.app.model.JointKind
 import com.sakhuwood.app.model.QuotationItem
 import com.sakhuwood.app.model.QuotationMeta
 import com.sakhuwood.app.model.formatBarLength
@@ -23,12 +22,8 @@ import com.sakhuwood.app.model.formatFeetInches
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 
 object QuotationPdfGenerator {
 
@@ -175,11 +170,11 @@ object QuotationPdfGenerator {
             )
             y += 50f
 
-            // ---- Real-Scale CAD Elevation Drawings ----
+            // ---- Clean Single-Line CAD Elevation Drawings + Cut Schedule ----
             if (items.isNotEmpty()) {
-                newPageIfNeeded(215f)
+                newPageIfNeeded(190f)
                 canvas.drawText(
-                    "REAL-SCALE FRAME ELEVATION / CAD LAYOUT",
+                    "FRAME ELEVATION (SINGLE-LINE) & CUT LIST",
                     MARGIN,
                     y + 10f,
                     Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -195,16 +190,18 @@ object QuotationPdfGenerator {
                 )
                 y += 22f
 
-                val gap = 12f
-                val cardW = (CONTENT_W - gap) / 2f
-                val cardH = 192f
-
-                items.chunked(2).forEach { pair ->
+                items.forEachIndexed { idx, item ->
+                    val rows = max(1, item.bars.size)
+                    val cardH = if (item.bars.isEmpty()) 96f else max(168f, 64f + min(rows, 14) * 14f)
                     newPageIfNeeded(cardH + 10f)
-                    pair.forEachIndexed { col, item ->
-                        val left = MARGIN + col * (cardW + gap)
-                        drawElevationCard(canvas, RectF(left, y, left + cardW, y + cardH), item, regular, bold)
-                    }
+                    drawElevationCard(
+                        canvas = canvas,
+                        rect = RectF(MARGIN, y, PAGE_W - MARGIN, y + cardH),
+                        itemNo = idx + 1,
+                        item = item,
+                        regular = regular,
+                        bold = bold,
+                    )
                     y += cardH + 10f
                 }
             }
@@ -465,10 +462,12 @@ object QuotationPdfGenerator {
     private fun drawElevationCard(
         canvas: Canvas,
         rect: RectF,
+        itemNo: Int,
         item: QuotationItem,
         regular: Typeface,
         bold: Typeface,
     ) {
+        // Outer card border
         canvas.drawRoundRect(rect, 5f, 5f, Paint().apply { color = Color.WHITE })
         canvas.drawRoundRect(
             rect, 5f, 5f,
@@ -479,219 +478,283 @@ object QuotationPdfGenerator {
             }
         )
 
-        // Title bar
+        // Clean header band inside card
+        val headerH = 22f
+        val headerRect = RectF(rect.left + 0.5f, rect.top + 0.5f, rect.right - 0.5f, rect.top + headerH)
+        canvas.drawRect(headerRect, Paint().apply { color = COLOR_HEADER_BG })
+        canvas.drawLine(rect.left, rect.top + headerH, rect.right, rect.top + headerH, Paint().apply { color = COLOR_BORDER; strokeWidth = 0.6f })
+
         canvas.drawText(
-            item.description.uppercase().take(28),
-            rect.centerX(),
-            rect.top + 13f,
+            "$itemNo. ${item.description.uppercase().take(36)}",
+            rect.left + 10f,
+            rect.top + 14.5f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 typeface = bold
-                textSize = 7.8f
+                textSize = 8.4f
                 color = COLOR_WOOD_DARK
-                textAlign = Paint.Align.CENTER
+                textAlign = Paint.Align.LEFT
             }
         )
         canvas.drawText(
-            "Section: ${item.sectionLabel}  •  Qty: ${item.qty}  •  ${item.sizeLine}",
-            rect.centerX(),
-            rect.top + 23f,
+            "Section: ${item.sectionLabel}   •   Qty: ${item.qty}   •   ${item.sizeLine}",
+            rect.right - 10f,
+            rect.top + 14.5f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 typeface = regular
-                textSize = 6.7f
+                textSize = 7.6f
                 color = COLOR_MUTED
-                textAlign = Paint.Align.CENTER
+                textAlign = Paint.Align.RIGHT
             }
         )
 
-        // CAD Drawing viewport inside card
-        val drawRect = RectF(rect.left + 30f, rect.top + 32f, rect.right - 22f, rect.bottom - 26f)
+        // Non-drawn item fallback (clean symbolic single-line U-frame + text summary)
         if (item.bars.isEmpty()) {
-            // Simple symbolic U-frame for non-drawn items
             val pLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 color = COLOR_WOOD_DARK
-                strokeWidth = 2.6f
+                strokeWidth = 1.6f
+                strokeCap = Paint.Cap.ROUND
             }
-            val fx1 = drawRect.centerX() - 42f
-            val fx2 = drawRect.centerX() + 42f
-            val fy1 = drawRect.top + 10f
-            val fy2 = drawRect.bottom - 10f
-            canvas.drawLine(fx1, fy2, fx1, fy1, pLine)
-            canvas.drawLine(fx1, fy1, fx2, fy1, pLine)
-            canvas.drawLine(fx2, fy1, fx2, fy2, pLine)
+            val cx = rect.left + 68f
+            val fy1 = rect.top + headerH + 14f
+            val fy2 = rect.bottom - 14f
+            canvas.drawLine(cx - 22f, fy2, cx - 22f, fy1, pLine)
+            canvas.drawLine(cx - 22f, fy1, cx + 22f, fy1, pLine)
+            canvas.drawLine(cx + 22f, fy1, cx + 22f, fy2, pLine)
             canvas.drawText(
-                item.sizeLine.take(22),
-                drawRect.centerX(),
-                drawRect.centerY() + 3f,
+                item.sizeLine,
+                rect.left + 128f,
+                rect.centerY() + 10f,
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     typeface = bold
-                    textSize = 7f
-                    color = COLOR_MUTED
-                    textAlign = Paint.Align.CENTER
+                    textSize = 8.5f
+                    color = COLOR_INK
                 }
             )
             return
         }
 
+        // Split card cleanly: LEFT = Single-line blueprint elevation | RIGHT = Cut list schedule
+        val splitX = rect.left + rect.width() * 0.50f
+        canvas.drawLine(
+            splitX, rect.top + headerH, splitX, rect.bottom,
+            Paint().apply { color = COLOR_BORDER; strokeWidth = 0.6f }
+        )
+
+        // Generous margins inside left viewport so outer W, H, and right-side gaps NEVER touch the drawing
+        val drawRect = RectF(
+            rect.left + 38f,
+            rect.top + headerH + 18f,
+            splitX - 38f,
+            rect.bottom - 26f,
+        )
+
         val pts = item.bars.flatMap { it.geometryPoints }
         val (minPt, maxPt, _) = CadMath.boundsOf(pts)
         val spanW = max(12.0, maxPt.x - minPt.x)
         val spanH = max(12.0, maxPt.y - minPt.y)
-        val scale = min(drawRect.width() / spanW.toFloat(), drawRect.height() / spanH.toFloat()) * 0.88f
+        val scale = min(drawRect.width() / spanW.toFloat(), drawRect.height() / spanH.toFloat())
 
         val cx = (minPt.x + maxPt.x) / 2.0
         val cy = (minPt.y + maxPt.y) / 2.0
-
         fun toX(wx: Double) = drawRect.centerX() + ((wx - cx) * scale).toFloat()
-        fun toY(wy: Double) = drawRect.centerY() - ((wy - cy) * scale).toFloat() // Y goes up in CAD
+        fun toY(wy: Double) = drawRect.centerY() - ((wy - cy) * scale).toFloat()
 
-        // Subtle graph background
-        canvas.drawRect(drawRect, Paint().apply { color = 0xFFFFFDF9.toInt() })
-
-        // Draw proportional timber bars (supports straight & curved circular arcs!)
-        val woodPx = (item.breadthIn.toFloat() * scale).coerceIn(3.5f, 10f)
-        val pFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            color = COLOR_WOOD_FILL
-            strokeWidth = woodPx
-            strokeCap = Paint.Cap.SQUARE
-            strokeJoin = Paint.Join.ROUND
-        }
-        val pOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        // 1. CRISP SINGLE-LINE DRAWING (no thick filled bars, no dashed centerlines, no joint blobs!)
+        val pSingleLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = COLOR_WOOD_DARK
-            strokeWidth = woodPx + 1.4f
-            strokeCap = Paint.Cap.SQUARE
+            strokeWidth = 1.65f
+            strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
-        val pCenter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val pSingleCurve = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = COLOR_WOOD_DARK
-            strokeWidth = 0.45f
-            pathEffect = DashPathEffect(floatArrayOf(3f, 2f), 0f)
+            color = COLOR_ACCENT
+            strokeWidth = 1.75f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
         }
-        val pLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = bold
-            textSize = 6.2f
-            color = COLOR_INK
-            textAlign = Paint.Align.CENTER
-        }
-        val pLabelBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xF0FFFFFF.toInt()
-        }
-
-        val paths = item.bars.map { b ->
-            val sampled = b.samplePoints(if (b.isCurved) 24 else 2)
-            Path().apply {
+        for (b in item.bars) {
+            val sampled = b.samplePoints(if (b.isCurved) 28 else 2)
+            val path = Path().apply {
                 sampled.forEachIndexed { idx, pt ->
                     if (idx == 0) moveTo(toX(pt.x), toY(pt.y)) else lineTo(toX(pt.x), toY(pt.y))
                 }
             }
+            canvas.drawPath(path, if (b.isCurved) pSingleCurve else pSingleLine)
         }
 
-        // First outline pass, then fill pass so corners look cleanly mitered/joined
-        for (path in paths) canvas.drawPath(path, pOutline)
-        for (path in paths) canvas.drawPath(path, pFill)
-        for (path in paths) canvas.drawPath(path, pCenter)
-
-        // Clear-spacing gap dimensions between parallel horizontal & vertical bars
-        val spacings = CadEngine.computeParallelSpacings(item.bars)
-        val pSpaceLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF0284C7.toInt()
-            strokeWidth = 0.55f
-            pathEffect = DashPathEffect(floatArrayOf(2.5f, 2f), 0f)
+        // 2. Clean numbered reference circles ONLY on each line (maps directly to Cut List on the right!)
+        val badgeR = 6.2f
+        val pBadgeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        val pBadgeStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = COLOR_WOOD_DARK
+            strokeWidth = 0.85f
         }
-        val pSpaceTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val pBadgeCurveStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = COLOR_ACCENT
+            strokeWidth = 0.95f
+        }
+        val pBadgeNum = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = bold
-            textSize = 5.4f
-            color = 0xFF0284C7.toInt()
+            textSize = 6.4f
+            color = COLOR_INK
             textAlign = Paint.Align.CENTER
         }
-        for (g in spacings) {
-            val x1 = toX(g.from.x)
-            val y1 = toY(g.from.y)
-            val x2 = toX(g.to.x)
-            val y2 = toY(g.to.y)
-            if (hypot((x2 - x1).toDouble(), (y2 - y1).toDouble()) < 16.0) continue
-            canvas.drawLine(x1, y1, x2, y2, pSpaceLine)
-            val txt = formatFeetInches(g.distanceIn)
-            val mx = (x1 + x2) / 2f
-            val my = (y1 + y2) / 2f
-            val tw = pSpaceTxt.measureText(txt)
-            canvas.drawRoundRect(RectF(mx - tw / 2f - 1.8f, my - 4.5f, mx + tw / 2f + 1.8f, my + 2.0f), 1.5f, 1.5f, pLabelBg)
-            canvas.drawText(txt, mx, my + 0.6f, pSpaceTxt)
-        }
-
-        // Connectivity joint dots
-        val conn = CadEngine.analyzeConnectivity(item.bars)
-        for (node in conn.nodes) {
-            val jx = toX(node.point.x)
-            val jy = toY(node.point.y)
-            val color = if (node.kind == JointKind.OPEN) COLOR_AMBER else COLOR_GREEN
-            canvas.drawCircle(jx, jy, 2.3f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
-            canvas.drawCircle(jx, jy, 1.0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = Color.WHITE })
-        }
-
-        // Bar dimension callouts
         item.bars.forEachIndexed { idx, b ->
             val mx = toX(b.midpoint.x)
             val my = toY(b.midpoint.y)
-            val text = if (b.isCurved) "#${idx + 1}: ⌒${formatBarLength(b)}" else "#${idx + 1}: ${formatBarLength(b)}"
-            val tw = pLabel.measureText(text)
-            val angle = atan2(-(b.end.y - b.start.y), b.end.x - b.start.x)
-            val nx = if (b.isCurved) 0f else -sin(angle).toFloat() * (woodPx / 2f + 7f)
-            val ny = if (b.isCurved) -(woodPx / 2f + 8f) else cos(angle).toFloat() * (woodPx / 2f + 7f)
-            val lx = mx + nx
-            val ly = my + ny
-            val bg = RectF(lx - tw / 2f - 2f, ly - 5.5f, lx + tw / 2f + 2f, ly + 2.2f)
-            canvas.drawRoundRect(bg, 2f, 2f, pLabelBg)
-            canvas.drawText(text, lx, ly + 0.5f, pLabel)
+            canvas.drawCircle(mx, my, badgeR, pBadgeFill)
+            canvas.drawCircle(mx, my, badgeR, if (b.isCurved) pBadgeCurveStroke else pBadgeStroke)
+            canvas.drawText("${idx + 1}", mx, my + 2.2f, pBadgeNum)
         }
 
-        // Overall Width & Height dimension lines outside frame
+        // 3. Clean OUTER Overall Dimensions (Width bottom, Height left — completely clear of the frame!)
         val leftX = toX(minPt.x)
         val rightX = toX(maxPt.x)
         val topY = toY(maxPt.y)
         val botY = toY(minPt.y)
-        val dimP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_ACCENT; strokeWidth = 0.7f }
+        val dimP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_MUTED; strokeWidth = 0.65f }
         val dimTxtP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = bold
-            textSize = 6.6f
-            color = COLOR_ACCENT
+            textSize = 6.8f
+            color = COLOR_WOOD_DARK
             textAlign = Paint.Align.CENTER
         }
 
-        // Bottom width dim
-        val wy = botY + 11f
-        if (abs(rightX - leftX) > 10f) {
+        // Bottom overall Width
+        val wy = botY + 12f
+        if (abs(rightX - leftX) > 12f) {
             canvas.drawLine(leftX, wy, rightX, wy, dimP)
             canvas.drawLine(leftX, wy - 3f, leftX, wy + 3f, dimP)
             canvas.drawLine(rightX, wy - 3f, rightX, wy + 3f, dimP)
-            canvas.drawText("W: ${formatFeetInches(maxPt.x - minPt.x)}", (leftX + rightX) / 2f, wy + 8f, dimTxtP)
+            canvas.drawText("W: ${formatFeetInches(maxPt.x - minPt.x)}", (leftX + rightX) / 2f, wy + 9f, dimTxtP)
         }
 
-        // Left height dim
-        val hx = leftX - 10f
-        if (abs(botY - topY) > 10f) {
+        // Left overall Height
+        val hx = leftX - 12f
+        if (abs(botY - topY) > 12f) {
             canvas.drawLine(hx, topY, hx, botY, dimP)
             canvas.drawLine(hx - 3f, topY, hx + 3f, topY, dimP)
             canvas.drawLine(hx - 3f, botY, hx + 3f, botY, dimP)
             canvas.save()
-            canvas.rotate(-90f, hx - 4f, (topY + botY) / 2f)
-            canvas.drawText("H: ${formatFeetInches(maxPt.y - minPt.y)}", hx - 4f, (topY + botY) / 2f, dimTxtP)
+            canvas.rotate(-90f, hx - 4.5f, (topY + botY) / 2f)
+            canvas.drawText("H: ${formatFeetInches(maxPt.y - minPt.y)}", hx - 4.5f, (topY + botY) / 2f, dimTxtP)
             canvas.restore()
         }
 
-        // Scale label
+        // Right-side clear vertical gaps between horizontal rails (placed OUTSIDE the drawing so zero hindrance!)
+        val hYs = item.bars.filter { it.isHorizontal }.map { it.start.y }
+            .sorted()
+            .fold(mutableListOf<Double>()) { acc, yVal ->
+                if (acc.none { abs(it - yVal) < 0.5 }) acc += yVal
+                acc
+            }
+        if (hYs.size >= 2) {
+            val gx = rightX + 12f
+            val pGap = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0284C7.toInt(); strokeWidth = 0.65f }
+            val pGapTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = bold
+                textSize = 6.0f
+                color = 0xFF0284C7.toInt()
+                textAlign = Paint.Align.LEFT
+            }
+            for (i in 0 until hYs.size - 1) {
+                val yLow = toY(hYs[i])
+                val yHigh = toY(hYs[i + 1])
+                if (abs(yLow - yHigh) < 12f) continue
+                canvas.drawLine(gx, yHigh, gx, yLow, pGap)
+                canvas.drawLine(gx - 2.5f, yHigh, gx + 2.5f, yHigh, pGap)
+                canvas.drawLine(gx - 2.5f, yLow, gx + 2.5f, yLow, pGap)
+                canvas.drawText(formatFeetInches(hYs[i + 1] - hYs[i]), gx + 4f, (yHigh + yLow) / 2f + 2f, pGapTxt)
+            }
+        }
+
+        // 4. RIGHT HALF: Clean Cut List / Piece Schedule (exact length for every numbered line!)
+        val listLeft = splitX + 10f
+        val listRight = rect.right - 10f
+        var ly = rect.top + headerH + 14f
+
         canvas.drawText(
-            "Scale Drawing • ${item.bars.size} pcs • ${conn.connectedJointCount} joints",
-            rect.centerX(),
-            rect.bottom - 5f,
+            "CUT LIST (LINE NUMBER → LENGTH)",
+            listLeft,
+            ly,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = regular
-                textSize = 5.9f
+                typeface = bold
+                textSize = 7.0f
                 color = COLOR_MUTED
-                textAlign = Paint.Align.CENTER
+                letterSpacing = 0.03f
+            }
+        )
+        ly += 5f
+        canvas.drawLine(listLeft, ly, listRight, ly, Paint().apply { color = COLOR_BORDER; strokeWidth = 0.6f })
+        ly += 11f
+
+        val pRowNum = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = bold
+            textSize = 7.4f
+            color = COLOR_WOOD_DARK
+            textAlign = Paint.Align.CENTER
+        }
+        val pRowName = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = regular
+            textSize = 7.5f
+            color = COLOR_INK
+            textAlign = Paint.Align.LEFT
+        }
+        val pRowNote = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = regular
+            textSize = 6.3f
+            color = COLOR_ACCENT
+            textAlign = Paint.Align.LEFT
+        }
+        val pRowLen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = bold
+            textSize = 7.8f
+            color = COLOR_WOOD_DARK
+            textAlign = Paint.Align.RIGHT
+        }
+
+        val maxRows = min(item.bars.size, 14)
+        for (idx in 0 until maxRows) {
+            val b = item.bars[idx]
+            val cyRow = ly - 2.3f
+            // Tiny matching badge
+            canvas.drawCircle(listLeft + 6f, cyRow, 5.2f, pBadgeFill)
+            canvas.drawCircle(listLeft + 6f, cyRow, 5.2f, if (b.isCurved) pBadgeCurveStroke else pBadgeStroke)
+            canvas.drawText("${idx + 1}", listLeft + 6f, cyRow + 2.1f, pRowNum)
+
+            val note = if (b.isCurved) " (Rise ${formatFeetInches(abs(b.effectiveCurveHeightIn))})" else ""
+            canvas.drawText(b.orientationName.take(20), listLeft + 16f, ly, pRowName)
+            if (note.isNotEmpty()) {
+                val nameW = pRowName.measureText(b.orientationName.take(20))
+                canvas.drawText(note, listLeft + 16f + nameW, ly, pRowNote)
+            }
+            canvas.drawText(formatBarLength(b), listRight, ly, pRowLen)
+            if (idx < maxRows - 1) {
+                canvas.drawLine(listLeft, ly + 4f, listRight, ly + 4f, Paint().apply { color = 0xFFEDE4D7.toInt(); strokeWidth = 0.5f })
+            }
+            ly += 13.5f
+        }
+        if (item.bars.size > maxRows) {
+            canvas.drawText("... +${item.bars.size - maxRows} more pieces", listLeft + 16f, ly, pRowNote)
+        }
+
+        // Bottom summary line inside right panel
+        val totalLen = CadEngine.totalLengthInches(item.bars)
+        val sumY = rect.bottom - 9f
+        canvas.drawLine(listLeft, sumY - 10f, listRight, sumY - 10f, Paint().apply { color = COLOR_BORDER; strokeWidth = 0.6f })
+        canvas.drawText(
+            "Total: ${item.bars.size} pcs  •  Running Length: ${formatFeetInches(totalLen)}",
+            listLeft,
+            sumY,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = bold
+                textSize = 7.2f
+                color = COLOR_ACCENT
             }
         )
     }

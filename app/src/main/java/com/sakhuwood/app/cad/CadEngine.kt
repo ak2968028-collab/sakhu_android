@@ -573,22 +573,27 @@ object CadEngine {
         return worldPt.distanceTo(bar.arcApex) <= tol
     }
 
-    /** Computes signed curve height (sagitta in inches) from a dragged apex point. */
+    /** Computes signed curve height (sagitta in inches) from a dragged apex point, capped to a clean hemisphere. */
     fun curveHeightFromDragPoint(bar: CadBar, dragPt: Point2D, snapHalfInch: Boolean = true): Double {
         val mid = bar.chordMidpoint
         val n = bar.chordNormal
         val raw = (dragPt.x - mid.x) * n.x + (dragPt.y - mid.y) * n.y
-        val maxBulge = max(6.0, bar.chordLengthIn * 0.9)
+        val maxBulge = bar.chordLengthIn / 2.0 // exact hemisphere / semicircle limit
         val clamped = raw.coerceIn(-maxBulge, maxBulge)
         val snapped = if (snapHalfInch) round(clamped * 2.0) / 2.0 else clamped
-        return if (abs(snapped) < 0.75) 0.0 else snapped
+        val finalClamped = snapped.coerceIn(-maxBulge, maxBulge)
+        return if (abs(finalClamped) < 0.75) 0.0 else finalClamped
     }
 
-    /** Updates the signed curve/arch sagitta of a bar. */
+    /** Updates the signed curve/arch sagitta of a bar, clamped to a clean hemisphere (±chord/2). */
     fun setBarCurveHeight(bars: List<CadBar>, barId: String, curveHeightIn: Double): List<CadBar> {
         return bars.map { b ->
             if (b.id != barId) b
-            else b.copy(curveHeightIn = if (abs(curveHeightIn) < 0.25) 0.0 else curveHeightIn)
+            else {
+                val maxBulge = b.chordLengthIn / 2.0
+                val clamped = curveHeightIn.coerceIn(-maxBulge, maxBulge)
+                b.copy(curveHeightIn = if (abs(clamped) < 0.25) 0.0 else clamped)
+            }
         }
     }
 
@@ -781,7 +786,7 @@ object CadEngine {
         if (oldPt.distanceTo(newPoint) < 1e-4) return bars
 
         return bars.map { b ->
-            if (!keepJointsConnected) {
+            val updated = if (!keepJointsConnected) {
                 if (b.id != barId) b
                 else if (moveStart) b.copy(start = newPoint) else b.copy(end = newPoint)
             } else {
@@ -789,6 +794,12 @@ object CadEngine {
                 val e = if (b.end.distanceTo(oldPt) <= JOINT_TOLERANCE_IN) newPoint else b.end
                 if (s == b.start && e == b.end) b else b.copy(start = s, end = e)
             }
+            if (updated !== b && updated.isCurved) {
+                val maxH = updated.chordLengthIn / 2.0
+                if (abs(updated.curveHeightIn) > maxH) {
+                    updated.copy(curveHeightIn = updated.curveHeightIn.coerceIn(-maxH, maxH))
+                } else updated
+            } else updated
         }
     }
 
@@ -812,34 +823,41 @@ object CadEngine {
         val delta = targetLen - curLen
         if (abs(delta) < 1e-4) return bars
 
+        fun clampCurve(b: CadBar): CadBar {
+            val maxH = b.chordLengthIn / 2.0
+            return if (abs(b.curveHeightIn) > maxH) {
+                b.copy(curveHeightIn = b.curveHeightIn.coerceIn(-maxH, maxH))
+            } else b
+        }
+
         if (!stretchConnected) {
             val u = CadMath.unitVector(target.start, target.end)
             val newEnd = target.start + u * targetLen
-            return bars.map { if (it.id == barId) it.copy(end = newEnd) else it }
+            return bars.map { if (it.id == barId) clampCurve(it.copy(end = newEnd)) else it }
         }
 
-        // Smart carpentry stretch for horizontal bars
-        if (target.isHorizontal) {
+        // Smart carpentry stretch for horizontal bars (also handles horizontal curved arches cleanly)
+        if (target.isHorizontal || (target.isCurved && abs(target.end.y - target.start.y) <= 0.25)) {
+            val chordDelta = if (target.isCurved) targetLen - target.chordLengthIn else delta
             val oldLeft = min(target.start.x, target.end.x)
             val oldRight = max(target.start.x, target.end.x)
             return bars.map { b ->
                 val sx = when {
-                    b.id == target.id && b.start.x > b.end.x -> b.start.x + delta
-                    abs(b.start.x - oldRight) <= JOINT_TOLERANCE_IN -> b.start.x + delta
-                    b.isHorizontal && b.start.x > oldRight - JOINT_TOLERANCE_IN -> b.start.x + delta
+                    b.id == target.id && b.start.x > b.end.x -> b.start.x + chordDelta
+                    abs(b.start.x - oldRight) <= JOINT_TOLERANCE_IN -> b.start.x + chordDelta
+                    (b.isHorizontal || abs(b.end.y - b.start.y) <= 0.25) && b.start.x > oldRight - JOINT_TOLERANCE_IN -> b.start.x + chordDelta
                     else -> b.start.x
                 }
                 val ex = when {
-                    b.id == target.id && b.end.x >= b.start.x -> b.end.x + delta
-                    abs(b.end.x - oldRight) <= JOINT_TOLERANCE_IN -> b.end.x + delta
-                    b.isHorizontal && b.end.x > oldRight - JOINT_TOLERANCE_IN -> b.end.x + delta
+                    b.id == target.id && b.end.x >= b.start.x -> b.end.x + chordDelta
+                    abs(b.end.x - oldRight) <= JOINT_TOLERANCE_IN -> b.end.x + chordDelta
+                    (b.isHorizontal || abs(b.end.y - b.start.y) <= 0.25) && b.end.x > oldRight - JOINT_TOLERANCE_IN -> b.end.x + chordDelta
                     else -> b.end.x
                 }
-                // Protect against shifting left side when it shouldn't move
                 val finalSx = if (b.id == target.id && abs(b.start.x - oldLeft) <= JOINT_TOLERANCE_IN) oldLeft else sx
                 val finalEx = if (b.id == target.id && abs(b.end.x - oldLeft) <= JOINT_TOLERANCE_IN) oldLeft else ex
                 if (finalSx == b.start.x && finalEx == b.end.x) b
-                else b.copy(start = Point2D(finalSx, b.start.y), end = Point2D(finalEx, b.end.y))
+                else clampCurve(b.copy(start = Point2D(finalSx, b.start.y), end = Point2D(finalEx, b.end.y)))
             }
         }
 

@@ -3,4 +3,7 @@
     <cache-path
         name="quotations"
         path="quotations/" />
+    <cache-path
+        name="catalogue"
+        path="catalogue/" />
 </paths>

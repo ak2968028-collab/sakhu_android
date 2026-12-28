@@ -30,6 +30,8 @@ data class Point2D(
  * - 0.0 = straight bar
  * - Positive = bulges toward (-dy, dx) (UPWARD for left-to-right horizontal bars)
  * - Negative = bulges the opposite side
+ * Always capped to ±(chordLengthIn / 2) so arches stay true hemispheres (<= 180° semicircle)
+ * and never bulge outward into an awkward circle.
  */
 data class CadBar(
     val id: String,
@@ -39,7 +41,13 @@ data class CadBar(
     val curveHeightIn: Double = 0.0,
 ) {
     val chordLengthIn: Double get() = start.distanceTo(end)
-    val isCurved: Boolean get() = abs(curveHeightIn) >= 0.25 && chordLengthIn >= 1.0
+    /** Maximum allowed sagitta for a clean hemisphere / semicircle (half the chord span). */
+    val maxCurveHeightIn: Double get() = chordLengthIn / 2.0
+    /** Signed sagitta clamped to a true hemisphere so arcs never exceed 180°. */
+    val effectiveCurveHeightIn: Double
+        get() = if (chordLengthIn < 1.0) 0.0 else curveHeightIn.coerceIn(-maxCurveHeightIn, maxCurveHeightIn)
+
+    val isCurved: Boolean get() = abs(effectiveCurveHeightIn) >= 0.25 && chordLengthIn >= 1.0
 
     val chordMidpoint: Point2D get() = Point2D((start.x + end.x) / 2.0, (start.y + end.y) / 2.0)
 
@@ -55,14 +63,14 @@ data class CadBar(
 
     /** Crown / peak point of the circular arc (equals midpoint when straight). */
     val arcApex: Point2D
-        get() = if (!isCurved) chordMidpoint else chordMidpoint + chordNormal * curveHeightIn
+        get() = if (!isCurved) chordMidpoint else chordMidpoint + chordNormal * effectiveCurveHeightIn
 
     /** Exact arc radius for curved bars, null when straight. */
     val arcRadiusIn: Double?
         get() {
             if (!isCurved) return null
             val c = chordLengthIn
-            val s = abs(curveHeightIn)
+            val s = abs(effectiveCurveHeightIn)
             return ((c * c) / 4.0 + s * s) / (2.0 * s)
         }
 
@@ -71,9 +79,9 @@ data class CadBar(
         get() {
             val c = chordLengthIn
             if (!isCurved) return c
-            val s = abs(curveHeightIn)
+            val s = abs(effectiveCurveHeightIn)
             val r = ((c * c) / 4.0 + s * s) / (2.0 * s)
-            val halfAngle = atan2(c / 2.0, r - s) // handles gentle, semicircle & deep arches
+            val halfAngle = atan2(c / 2.0, r - s)
             return 2.0 * r * halfAngle
         }
 
@@ -86,8 +94,9 @@ data class CadBar(
     fun samplePoints(segments: Int = 28): List<Point2D> {
         if (!isCurved || segments < 2) return listOf(start, end)
         val c = chordLengthIn
-        val s = abs(curveHeightIn)
-        val sign = if (curveHeightIn >= 0) 1.0 else -1.0
+        val h = effectiveCurveHeightIn
+        val s = abs(h)
+        val sign = if (h >= 0) 1.0 else -1.0
         val r = ((c * c) / 4.0 + s * s) / (2.0 * s)
         val mid = chordMidpoint
         val n = chordNormal
@@ -97,7 +106,7 @@ data class CadBar(
         val aEnd = atan2(end.y - center.y, end.x - center.x)
         var sweep = aEnd - aStart
         // Choose sweep direction so the midpoint angle passes through the apex!
-        val apex = mid + n * curveHeightIn
+        val apex = mid + n * h
         val aApex = atan2(apex.y - center.y, apex.x - center.x)
         fun norm(a: Double): Double {
             var res = a % (2.0 * PI)

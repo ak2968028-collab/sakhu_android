@@ -1,5 +1,7 @@
 package com.sakhuwood.app.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -28,13 +30,19 @@ import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.ViewQuilt
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -50,18 +58,21 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sakhuwood.app.cad.CadEngine
 import com.sakhuwood.app.cad.CadMath
+import com.sakhuwood.app.data.CatalogStore
 import com.sakhuwood.app.model.CadBar
 import com.sakhuwood.app.model.CatalogDesign
 import com.sakhuwood.app.model.FrameTemplateType
 import com.sakhuwood.app.model.QuotationItem
 import com.sakhuwood.app.model.fmtDim
 import com.sakhuwood.app.model.formatFeetInches
+import com.sakhuwood.app.pdf.ShareUtils
 import com.sakhuwood.app.state.AppUiState
 import com.sakhuwood.app.state.AppViewModel
 import com.sakhuwood.app.ui.components.PillButton
@@ -86,14 +97,33 @@ fun CatalogueScreen(
     state: AppUiState,
     vm: AppViewModel,
 ) {
+    val context = LocalContext.current
     val categories = listOf("All", "Custom", "Doors", "Curves", "Windows", "Vents")
     var selectedCategory by remember { mutableStateOf("All") }
     var pageIndex by remember { mutableIntStateOf(0) }
     var selectedDesign by remember { mutableStateOf<CatalogDesign?>(null) }
     var showAddSheet by remember { mutableStateOf(false) }
+    var showTransferSheet by remember { mutableStateOf(false) }
+    var includeBuiltInExport by remember { mutableStateOf(false) }
     var saveCurrentPrompt by remember { mutableStateOf(false) }
     var duplicateTarget by remember { mutableStateOf<CatalogDesign?>(null) }
     var quoteCopyTarget by remember { mutableStateOf<QuotationItem?>(null) }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            vm.importCatalogFromUri(uri)
+        }
+    }
+
+    val exportSaveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            vm.writeCatalogToUri(uri, includeBuiltInExport)
+        }
+    }
 
     val filtered = remember(state.allCatalogDesigns, selectedCategory) {
         when (selectedCategory) {
@@ -132,6 +162,23 @@ fun CatalogueScreen(
                     color = AppColors.Muted,
                 )
             }
+            Surface(
+                color = AppColors.Warm,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, AppColors.Border),
+                onClick = { showTransferSheet = true },
+                modifier = Modifier.height(36.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Outlined.SwapHoriz, "Export / Import", tint = AppColors.WoodDark, modifier = Modifier.size(16.dp))
+                    Text("File", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, color = AppColors.WoodDark)
+                }
+            }
+            Spacer(Modifier.width(6.dp))
             PillButton(
                 label = "Add",
                 icon = Icons.Outlined.Add,
@@ -353,6 +400,147 @@ fun CatalogueScreen(
             },
             onDismiss = { quoteCopyTarget = null },
         )
+    }
+
+    if (showTransferSheet) {
+        CatalogTransferSheet(
+            customCount = state.customDesigns.size,
+            totalCount = state.allCatalogDesigns.size,
+            includeBuiltIn = includeBuiltInExport,
+            onToggleIncludeBuiltIn = { includeBuiltInExport = it },
+            onShareExport = {
+                val file = vm.createCatalogExportFile(includeBuiltInExport)
+                if (file != null) {
+                    showTransferSheet = false
+                    val count = vm.designsForExport(includeBuiltInExport).size
+                    ShareUtils.shareJsonFile(
+                        context,
+                        file,
+                        "Sakhu Wood Catalogue ($count designs) — Import this file in the app.",
+                    )
+                }
+            },
+            onSaveExport = {
+                val list = vm.designsForExport(includeBuiltInExport)
+                if (list.isEmpty()) {
+                    vm.showToast("No saved custom designs to export yet")
+                } else {
+                    showTransferSheet = false
+                    exportSaveLauncher.launch(CatalogStore.exportFileName())
+                }
+            },
+            onImport = {
+                showTransferSheet = false
+                importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            },
+            onDismiss = { showTransferSheet = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CatalogTransferSheet(
+    customCount: Int,
+    totalCount: Int,
+    includeBuiltIn: Boolean,
+    onToggleIncludeBuiltIn: (Boolean) -> Unit,
+    onShareExport: () -> Unit,
+    onSaveExport: () -> Unit,
+    onImport: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val exportCount = if (includeBuiltIn) totalCount else customCount
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "Export / Import Catalogue",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Black,
+                color = AppColors.WoodDark,
+            )
+            Text(
+                "Share your catalogue as a tiny .json file (no internet or database needed) and upload it on any other phone to load all designs.",
+                fontSize = 11.5.sp,
+                color = AppColors.Muted,
+            )
+
+            Surface(
+                color = AppColors.WarmCard,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, AppColors.Border),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Include Built-in Templates",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = AppColors.Ink,
+                        )
+                        Text(
+                            "Will export $exportCount ${if (exportCount == 1) "design" else "designs"} ($customCount custom saved)",
+                            fontSize = 10.5.sp,
+                            color = AppColors.Muted,
+                        )
+                    }
+                    Switch(
+                        checked = includeBuiltIn,
+                        onCheckedChange = onToggleIncludeBuiltIn,
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = AppColors.Accent),
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                PillButton(
+                    label = "Share File",
+                    icon = Icons.Outlined.Share,
+                    background = AppColors.Accent,
+                    height = 44.dp,
+                    enabled = exportCount > 0,
+                    modifier = Modifier.weight(1f),
+                    onClick = onShareExport,
+                )
+                PillButton(
+                    label = "Save .json",
+                    icon = Icons.Outlined.FileUpload,
+                    background = AppColors.WoodDark,
+                    height = 44.dp,
+                    enabled = exportCount > 0,
+                    modifier = Modifier.weight(1f),
+                    onClick = onSaveExport,
+                )
+            }
+
+            HorizontalDivider(color = AppColors.Warm, thickness = 1.dp)
+
+            PillButton(
+                label = "Import Catalogue File (.json)",
+                icon = Icons.Outlined.FileDownload,
+                background = Color(0xFFECFDF5),
+                foreground = AppColors.CadSnapInt,
+                borderColor = AppColors.CadSnapInt.copy(alpha = 0.45f),
+                height = 46.dp,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onImport,
+            )
+            Text(
+                "Duplicate designs are skipped automatically; updated designs refresh cleanly without deleting your existing items.",
+                fontSize = 10.2.sp,
+                color = AppColors.Muted,
+            )
+        }
     }
 }
 

@@ -1,7 +1,9 @@
 package com.sakhuwood.app.state
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
+import java.io.File
 import com.sakhuwood.app.cad.CadEngine
 import com.sakhuwood.app.cad.TimberCalculation
 import com.sakhuwood.app.cad.calculateTimberPrice
@@ -363,7 +365,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             "arch" -> {
                 val y = minY + spanH
-                CadBar(nextId(), Point2D(minX, y), Point2D(minX + spanW, y), "Top Arch", curveHeightIn = 12.0)
+                CadBar(nextId(), Point2D(minX, y), Point2D(minX + spanW, y), "Top Arch", curveHeightIn = spanW / 2.0)
             }
             else -> {
                 val x = minX + spanW + 12.0
@@ -537,6 +539,79 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val updated = s.customDesigns.filterNot { it.id == designId }
             persistCustomDesigns(updated)
             s.copy(customDesigns = updated, toastMessage = "Removed from catalogue")
+        }
+    }
+
+    /** Returns the list of designs to export (custom only, or custom + built-in). */
+    fun designsForExport(includeBuiltIn: Boolean): List<CatalogDesign> {
+        val s = _state.value
+        return if (includeBuiltIn) s.allCatalogDesigns else s.customDesigns
+    }
+
+    /** Writes a portable `.json` catalogue file ready to share via WhatsApp / Bluetooth / Drive. */
+    fun createCatalogExportFile(includeBuiltIn: Boolean): File? {
+        val list = designsForExport(includeBuiltIn)
+        if (list.isEmpty()) {
+            showToast("No saved custom designs to export yet")
+            return null
+        }
+        return try {
+            CatalogStore.writeExportFile(getApplication<Application>().applicationContext, list)
+        } catch (_: Exception) {
+            showToast("Could not create export file")
+            null
+        }
+    }
+
+    /** Writes exported catalogue JSON straight to a user-chosen document URI. */
+    fun writeCatalogToUri(uri: Uri, includeBuiltIn: Boolean) {
+        val list = designsForExport(includeBuiltIn)
+        if (list.isEmpty()) {
+            showToast("No saved custom designs to export yet")
+            return
+        }
+        try {
+            val json = CatalogStore.serializeDesignsToJson(list, pretty = true)
+            getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(json.toByteArray(Charsets.UTF_8))
+            } ?: throw IllegalStateException("Cannot open file")
+            showToast("Exported ${list.size} ${if (list.size == 1) "design" else "designs"}")
+        } catch (_: Exception) {
+            showToast("Failed to save catalogue file")
+        }
+    }
+
+    /** Imports & merges a `.json` catalogue file from another device into this phone's catalogue. */
+    fun importCatalogFromUri(uri: Uri) {
+        try {
+            val raw = getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+                input.bufferedReader(Charsets.UTF_8).readText()
+            } ?: run {
+                showToast("Could not read selected file")
+                return
+            }
+            val parsed = CatalogStore.parseDesignsFromJson(raw)
+            if (parsed.isEmpty()) {
+                showToast("No valid designs found in file")
+                return
+            }
+            _state.update { s ->
+                val (merged, summary) = CatalogStore.mergeDesigns(s.customDesigns, parsed)
+                persistCustomDesigns(merged)
+                val msg = when {
+                    summary.added > 0 && summary.updated > 0 ->
+                        "Loaded ${summary.added} new, ${summary.updated} updated"
+                    summary.added > 0 ->
+                        "Loaded ${summary.added} ${if (summary.added == 1) "design" else "designs"} into catalogue"
+                    summary.updated > 0 ->
+                        "Updated ${summary.updated} existing ${if (summary.updated == 1) "design" else "designs"}"
+                    else ->
+                        "All ${parsed.size} designs already in catalogue"
+                }
+                s.copy(customDesigns = merged, toastMessage = msg)
+            }
+        } catch (_: Exception) {
+            showToast("Invalid catalogue file (select a Sakhu .json file)")
         }
     }
 

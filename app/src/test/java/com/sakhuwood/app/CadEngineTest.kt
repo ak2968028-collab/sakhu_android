@@ -5,6 +5,7 @@ import com.sakhuwood.app.cad.calculateTimberPrice
 import com.sakhuwood.app.cad.formatInr
 import com.sakhuwood.app.data.CatalogStore
 import com.sakhuwood.app.model.CadBar
+import com.sakhuwood.app.model.CatalogDesign
 import com.sakhuwood.app.model.FrameTemplateType
 import com.sakhuwood.app.model.JointKind
 import com.sakhuwood.app.model.OffsetDirection
@@ -164,10 +165,56 @@ class CadEngineTest {
     }
 
     @Test
+    fun curveClampsToCleanHemisphereEvenIfRiseExceedsHalfWidth() {
+        // 2'-6" (30") wide bar given an excessive 30" curve rise must clamp to 15" (exact hemisphere)
+        val arch = CadBar(
+            id = "tall",
+            start = Point2D(0.0, 60.0),
+            end = Point2D(30.0, 60.0),
+            curveHeightIn = 30.0,
+        )
+        assertEquals(15.0, arch.effectiveCurveHeightIn, 0.01)
+        assertEquals(15.0, arch.arcRadiusIn!!, 0.01)
+        assertEquals(75.0, arch.arcApex.y, 0.01) // 60 + 15, NOT 90!
+        assertEquals(PI * 15.0, arch.lengthIn, 0.05)
+
+        // Dragging far above midpoint also clamps to hemisphere (15")
+        val dragged = CadEngine.curveHeightFromDragPoint(arch, Point2D(15.0, 100.0))
+        assertEquals(15.0, dragged, 0.01)
+
+        // Setting excessive curve height clamps cleanly
+        val clamped = CadEngine.setBarCurveHeight(listOf(arch), "tall", 40.0).first()
+        assertEquals(15.0, clamped.curveHeightIn, 0.01)
+    }
+
+    @Test
     fun builtInCatalogueIncludesCurvesWithoutPhotos() {
         val designs = CatalogStore.builtInDesigns()
         assertTrue(designs.size >= 9)
         assertTrue(designs.all { it.bars.isNotEmpty() })
         assertTrue(designs.any { it.category == "Curves" && it.bars.any { b -> b.isCurved } })
+    }
+
+    @Test
+    fun catalogMergeAddsNewUpdatesMatchingIdAndSkipsDuplicates() {
+        val barA = CadBar("b1", Point2D(0.0, 0.0), Point2D(30.0, 0.0), curveHeightIn = 15.0)
+        val existing = listOf(
+            CatalogDesign("d1", "Arch 2-6", "Curves", 5.0, 3.0, listOf(barA), isBuiltIn = false),
+        )
+        val incoming = listOf(
+            // Exact duplicate with different id -> should be skipped
+            CatalogDesign("d-dup", "Arch 2-6", "Curves", 5.0, 3.0, listOf(barA), isBuiltIn = false),
+            // Same id with renamed title -> should update in place
+            CatalogDesign("d1", "Arch Door 2-6 Pro", "Curves", 5.0, 3.0, listOf(barA), isBuiltIn = false),
+            // Brand new design -> should be added
+            CatalogDesign("d2", "Wide Window", "Windows", 4.0, 3.0, listOf(CadBar("w1", Point2D(0.0, 0.0), Point2D(48.0, 0.0))), isBuiltIn = false),
+        )
+        val (merged, summary) = CatalogStore.mergeDesigns(existing, incoming)
+        assertEquals(2, merged.size)
+        assertEquals(1, summary.added)
+        assertEquals(1, summary.updated)
+        assertEquals(1, summary.skipped)
+        assertTrue(merged.any { it.id == "d1" && it.name == "Arch Door 2-6 Pro" })
+        assertTrue(merged.any { it.id == "d2" && it.name == "Wide Window" })
     }
 }
