@@ -16,6 +16,9 @@ import com.sakhuwood.app.cad.buildCuttingList
 import com.sakhuwood.app.cad.formatCft
 import com.sakhuwood.app.cad.formatInr
 import com.sakhuwood.app.cad.fittedSections
+import com.sakhuwood.app.cad.shutterCost
+import com.sakhuwood.app.model.ShutterKind
+import com.sakhuwood.app.render.Frame3DRenderer
 import com.sakhuwood.app.render.ShutterPainter
 import com.sakhuwood.app.data.AppSettings
 import com.sakhuwood.app.data.BankDetails
@@ -389,12 +392,29 @@ object QuotationPdfGenerator {
                 val w = cols[1].width - 6f
                 val title = wrap(item.description, desc, w, 2)
                 val size = wrap(item.sizeLine, sub, w, 2)
-                val shutters = fittedSections(item.bars, item.fills).map { (n, s, f) ->
-                    val face = item.breadthIn
-                    "Opening $n: ${f.design.kind.label} – ${f.design.label}, " +
-                        "${if (f.leaves > 1) "double" else "single"} leaf, " +
-                        "${formatFeetInches(s.width - face)} × ${formatFeetInches(s.height - face)}"
-                }.flatMap { wrap(it, sub, w + cols[2].width, 2) }
+                val fitted = fittedSections(item.bars, item.fills)
+                val totalShutterCost = shutterCost(item.bars, item.fills, item.breadthIn, item.pallaRate, item.khidkiRate)
+                val frameRate = if (item.timberUnitPrice > 0.0) item.timberUnitPrice else (item.unitPrice - totalShutterCost).coerceAtLeast(0.0)
+                val shutters = buildList {
+                    if (fitted.isNotEmpty()) {
+                        add("Chaukhat frame: ₹${formatInr(frameRate)} / pc")
+                        fitted.forEach { (n, s, f) ->
+                            val face = item.breadthIn
+                            val area = s.clearAreaSqFt(face)
+                            val rate = if (f.design.kind == ShutterKind.PALLA) item.pallaRate else item.khidkiRate
+                            val cost = area * rate
+                            val ratePart = if (rate > 0) " • ${fmtDim(area)} sq ft @ ₹${formatInr(rate)} = ₹${formatInr(cost)}" else ""
+                            add(
+                                "  Opening $n (${f.design.kind.label} – ${f.design.label}, " +
+                                    "${if (f.leaves > 1) "2" else "1"} leaf, " +
+                                    "${formatFeetInches(s.width - face)} × ${formatFeetInches(s.height - face)})$ratePart"
+                            )
+                        }
+                        if (totalShutterCost > 0) {
+                            add("Shutters subtotal: ₹${formatInr(totalShutterCost)} / pc")
+                        }
+                    }
+                }.flatMap { wrap(it, sub, w + cols[2].width + cols[3].width, 2) }
                 val room = if (item.remark.isBlank()) emptyList() else wrap("Location: ${item.remark}", sub, w, 2)
                 val h = title.size * 10f + size.size * 9f + (room.size + shutters.size) * 9f + 9f
                 if (ensure(h)) tableHead(cols)
@@ -481,49 +501,51 @@ object QuotationPdfGenerator {
             y = max(y, wy) + 26f
         }
 
-        // ---------------- Elevation drawings ----------------
+        // ---------------- 3D Drawings ----------------
 
         private fun drawings() {
             val drawn = items.withIndex().filter { it.value.bars.isNotEmpty() || it.value.palla != null }
             if (drawn.isEmpty()) return
-            val marks = buildCuttingList(items).mapIndexed { i, row -> row to "M${i + 1}" }.toMap()
             drawn.forEachIndexed { n, (idx, item) ->
-                val height = when {
-                    drawn.size == 1 -> 390f
-                    item.bars.size <= 8 -> 300f
-                    else -> min(600f, 150f + item.bars.size * 22f)
+                if (item.bars.isNotEmpty()) {
+                    val height = if (drawn.size == 1) 420f else 330f
+                    ensure(height + if (n == 0) 18f else 0f)
+                    if (n == 0) sectionTitle("3D VIEWS & DIMENSIONS", "Solid 3D view with member sizes and fitted palla/khidki.")
+                    solidView(idx + 1, item, height)
+                } else if (item.palla != null) {
+                    val height = 310f
+                    ensure(height + if (n == 0) 18f else 0f)
+                    if (n == 0) sectionTitle("3D VIEWS & DIMENSIONS", "Solid 3D view with member sizes and fitted palla/khidki.")
+                    val area = RectF(LEFT, y, RIGHT, y + height)
+                    pallaFigure(area, idx + 1, item, item.palla)
+                    y += height + 14f
                 }
-                ensure(height + if (n == 0) 16f else 0f)
-                if (n == 0) sectionTitle("ELEVATIONS", "Front view, drawn to scale. Arrows point to the piece.")
-                val area = RectF(LEFT, y, RIGHT, y + height)
-                if (item.palla != null) pallaFigure(area, idx + 1, item, item.palla) else figure(area, idx + 1, item, marks)
-                y += height + 14f
-                if (item.bars.isNotEmpty()) solidView(idx + 1, item)
             }
         }
 
-        /** The same frame as solid timber with its palla and khidki swung open. */
-        private fun solidView(itemNo: Int, item: QuotationItem) {
-            val height = 300f
-            ensure(height)
+        /** True 3D solid view of the frame + shutters with member sizes right on the frame lines. */
+        private fun solidView(itemNo: Int, item: QuotationItem, height: Float) {
             val area = RectF(LEFT, y, RIGHT, y + height)
-            val view = RectF(area.left + 60f, area.top + 6f, area.right - 60f, area.bottom - 42f)
-            val centres = ShutterPainter.view3d(c, view, item.bars, item.fills, item.breadthIn, item.widthIn)
+            val view = RectF(area.left + 32f, area.top + 8f, area.right - 32f, area.bottom - 42f)
             val fitted = fittedSections(item.bars, item.fills)
-            val badgeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(238, 255, 255, 255) }
-            val badgeStroke = stroke(0.9f, INK)
-            val badgeText = text(9.5f, INK, SANS_BOLD, Paint.Align.CENTER)
-            fitted.forEach { (n, _, _) ->
-                centres[n]?.let { (x, cy) ->
-                    c.drawCircle(x, cy, 8.5f, badgeBg)
-                    c.drawCircle(x, cy, 8.5f, badgeStroke)
-                    c.drawText("$n", x, cy + badgeText.textSize * 0.35f, badgeText)
-                }
-            }
+            Frame3DRenderer.render(
+                c = c,
+                area = view,
+                bars = item.bars,
+                fills = item.fills,
+                face = item.breadthIn,
+                depth = item.widthIn,
+                yawDeg = -28f,
+                pitchDeg = 16f,
+                swingDeg = 32f,
+                zoom = 1.0f,
+                showDimensions = true,
+                showOpeningBadges = fitted.isNotEmpty(),
+            )
             val note = if (fitted.isEmpty()) {
-                "3D view (depth shown to scale)."
+                "3D view • Section ${item.sectionLabel} • Member lengths shown on frame • Qty ${item.qty}"
             } else {
-                "3D view, openings numbered as in the item table. Shutters shown part open."
+                "3D view • Section ${item.sectionLabel} • Openings numbered as in item table • Shutters shown part open • Qty ${item.qty}"
             }
             caption(area, itemNo, item, note)
             y += height + 14f

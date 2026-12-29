@@ -300,6 +300,9 @@ data class QuotationItem(
     val remark: String = "",
     val palla: PallaSpec? = null,
     val fills: List<SectionFill> = emptyList(),
+    val timberUnitPrice: Double = 0.0,
+    val pallaRate: Double = 0.0,
+    val khidkiRate: Double = 0.0,
 ) {
     val amount: Double get() = unitPrice * qty
 }

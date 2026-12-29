@@ -1,11 +1,14 @@
 package com.sakhuwood.app.ui.screens
 
-import android.graphics.Paint
 import android.graphics.RectF
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,15 +27,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,26 +50,39 @@ import com.sakhuwood.app.model.ShutterDesign
 import com.sakhuwood.app.model.ShutterKind
 import com.sakhuwood.app.model.fmtDim
 import com.sakhuwood.app.model.formatFeetInches
+import com.sakhuwood.app.render.Frame3DRenderer
 import com.sakhuwood.app.render.ShutterPainter
 import com.sakhuwood.app.state.CadWorkspaceState
 import com.sakhuwood.app.ui.components.CompactNumberField
 import com.sakhuwood.app.ui.components.PillButton
 import com.sakhuwood.app.ui.components.SectionHeader
 import com.sakhuwood.app.ui.theme.AppColors
+import kotlin.math.hypot
 
-/** Fits a palla or khidki design into each opening of the current drawing, with a live 3D view. */
+/**
+ * Fits a palla or khidki design into each opening of the current drawing.
+ * Users can drag the 3D preview to inspect from any angle and tap directly on any opening badge
+ * to select that exact section!
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShutterSheet(
     cad: CadWorkspaceState,
     pallaRate: Double,
     khidkiRate: Double,
+    initialSectionIndex: Int = 0,
     onApply: (fills: List<SectionFill>, pallaRate: Double, khidkiRate: Double) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sections = remember(cad.bars) { findSections(cad.bars) }
     var fills by remember { mutableStateOf(cad.fills) }
-    var selected by remember { mutableIntStateOf(0) }
+    var selected by remember(initialSectionIndex, sections.size) {
+        mutableIntStateOf(initialSectionIndex.coerceIn(0, (sections.size - 1).coerceAtLeast(0)))
+    }
+    var yaw by remember { mutableFloatStateOf(-24f) }
+    var pitch by remember { mutableFloatStateOf(14f) }
+    var lastCentres by remember { mutableStateOf<Map<Int, Pair<Float, Float>>>(emptyMap()) }
+
     var pallaTxt by remember { mutableStateOf(if (pallaRate > 0) fmtDim(pallaRate) else "") }
     var khidkiTxt by remember { mutableStateOf(if (khidkiRate > 0) fmtDim(khidkiRate) else "") }
     fun num(s: String) = s.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
@@ -92,36 +111,58 @@ fun ShutterSheet(
             val current = sections[selected.coerceIn(0, sections.lastIndex)]
             val fill = fills.lastOrNull { current.contains(it.x, it.y) }
 
-            Canvas(Modifier.fillMaxWidth().height(220.dp)) {
-                drawIntoCanvas { canvas ->
-                    val c = canvas.nativeCanvas
-                    val centres = ShutterPainter.view3d(
-                        c, RectF(0f, 0f, size.width, size.height), cad.bars, fills, cad.breadthIn, cad.widthIn,
-                    )
-                    val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        textSize = 14.sp.toPx()
-                        textAlign = Paint.Align.CENTER
-                        isFakeBoldText = true
-                    }
-                    centres.forEach { (n, at) ->
-                        val active = n - 1 == selected
-                        c.drawCircle(at.first, at.second, 11.dp.toPx(), Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = if (active) 0xFFA64B1E.toInt() else 0xEEFFFFFF.toInt()
-                        })
-                        if (!active) {
-                            c.drawCircle(at.first, at.second, 11.dp.toPx(), Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                style = Paint.Style.STROKE
-                                strokeWidth = 1.2.dp.toPx()
-                                color = 0xFF3E2313.toInt()
-                            })
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(230.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(AppColors.CadBg)
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, _, _ ->
+                            yaw += pan.x * 0.45f
+                            pitch = (pitch + pan.y * 0.35f).coerceIn(-85f, 85f)
                         }
-                        text.color = if (active) android.graphics.Color.WHITE else 0xFF3E2313.toInt()
-                        c.drawText("$n", at.first, at.second + text.textSize * 0.35f, text)
+                    }
+                    .pointerInput(sections.size) {
+                        detectTapGestures { offset ->
+                            val hit = lastCentres.entries.minByOrNull { (_, pt) ->
+                                hypot(offset.x - pt.first, offset.y - pt.second)
+                            }
+                            if (hit != null && hypot(offset.x - hit.value.first, offset.y - hit.value.second) <= 72f) {
+                                selected = (hit.key - 1).coerceIn(0, sections.lastIndex)
+                            }
+                        }
+                    },
+            ) {
+                Canvas(Modifier.fillMaxWidth().height(230.dp)) {
+                    drawIntoCanvas { canvas ->
+                        lastCentres = Frame3DRenderer.render(
+                            c = canvas.nativeCanvas,
+                            area = RectF(0f, 0f, size.width, size.height),
+                            bars = cad.bars,
+                            fills = fills,
+                            face = cad.breadthIn,
+                            depth = cad.widthIn,
+                            yawDeg = yaw,
+                            pitchDeg = pitch,
+                            swingDeg = 32f,
+                            zoom = 1.05f,
+                            showDimensions = false,
+                            showOpeningBadges = true,
+                            highlightOpening = selected + 1,
+                        )
                     }
                 }
+                Text(
+                    text = "Tap opening number • Drag to rotate 3D",
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AppColors.WoodDark.copy(alpha = 0.72f),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp),
+                )
             }
 
-            SectionHeader("Opening")
+            SectionHeader("Selected Opening")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 sections.forEachIndexed { i, s ->
                     FilterChip(
@@ -162,13 +203,13 @@ fun ShutterSheet(
                                 if (design == fill.design) AppColors.Accent else AppColors.Border,
                             ),
                         ) {
-                            Column(Modifier.padding(6.dp).width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Canvas(Modifier.size(width = 46.dp, height = 74.dp)) {
+                            Column(Modifier.padding(6.dp).width(70.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Canvas(Modifier.size(width = 48.dp, height = 74.dp)) {
                                     drawIntoCanvas {
                                         ShutterPainter.leaf(it.nativeCanvas, RectF(0f, 0f, size.width, size.height), design, size.width / 24f)
                                     }
                                 }
-                                Text(design.label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink, maxLines = 1)
+                                Text(design.label, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink, maxLines = 1)
                             }
                         }
                     }

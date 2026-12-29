@@ -136,6 +136,8 @@ fun DrawScreen(
     var showSaveCatalogDialog by remember { mutableStateOf(false) }
     var showSaveSheet by remember { mutableStateOf(false) }
     var showShutterSheet by remember { mutableStateOf(false) }
+    var shutterInitialSection by remember { mutableStateOf(0) }
+    var show3DSheet by remember { mutableStateOf(false) }
     var directLengthReq by remember { mutableStateOf<Pair<Point2D, Point2D>?>(null) }
 
     Column(
@@ -272,6 +274,10 @@ fun DrawScreen(
                 onCurveGripLive = { id, h -> vm.setBarCurveHeightLive(id, h) },
                 onHudUpdate = { cursorHud = it },
                 onRequestDirectLength = { s, d -> directLengthReq = s to d },
+                onTapSection = { idx ->
+                    shutterInitialSection = idx
+                    showShutterSheet = true
+                },
             )
 
             // Top-left floating quick CAD pills (offset clear of top/left rulers!)
@@ -295,7 +301,15 @@ fun DrawScreen(
                     FloatingPill(
                         label = if (shutterCount > 0) "Palla / Khidki ($shutterCount)" else "Palla / Khidki",
                         icon = Icons.Outlined.DoorFront,
-                        onClick = { showShutterSheet = true },
+                        onClick = {
+                            shutterInitialSection = 0
+                            showShutterSheet = true
+                        },
+                    )
+                    FloatingPill(
+                        label = "3D View",
+                        icon = Icons.Outlined.Layers,
+                        onClick = { show3DSheet = true },
                     )
                     FloatingPill(
                         label = "${cad.sectionShort} ▾",
@@ -382,7 +396,7 @@ fun DrawScreen(
                 CadRailIcon(Icons.Outlined.Grid4x4, "${fmtDim(cad.gridStepIn)}\"", cad.gridSnapEnabled) { vm.cycleGridStep() }
                 CadRailIcon(Icons.Outlined.Height, "DIM", cad.showSpacingGuides) { vm.toggleSpacingGuides() }
                 CadRailIcon(Icons.Outlined.Link, "CHAIN", cad.chainMode) { vm.toggleChainMode() }
-                CadRailIcon(Icons.Outlined.Layers, "3D", cad.showRealThickness) { vm.toggleRealThickness() }
+                CadRailIcon(Icons.Outlined.Layers, "3D", show3DSheet) { show3DSheet = true }
                 CadRailIcon(Icons.AutoMirrored.Filled.Undo, "UNDO", false, enabled = cad.canUndo) { vm.undo() }
                 CadRailIcon(Icons.AutoMirrored.Filled.Redo, "REDO", false, enabled = cad.canRedo) { vm.redo() }
             }
@@ -627,11 +641,24 @@ fun DrawScreen(
         )
     }
 
+    if (show3DSheet) {
+        View3DSheet(
+            cad = cad,
+            onSelectSection = { idx ->
+                show3DSheet = false
+                shutterInitialSection = idx
+                showShutterSheet = true
+            },
+            onDismiss = { show3DSheet = false },
+        )
+    }
+
     if (showShutterSheet) {
         ShutterSheet(
             cad = cad,
             pallaRate = state.pallaRate,
             khidkiRate = state.khidkiRate,
+            initialSectionIndex = shutterInitialSection,
             onApply = { fills, palla, khidki ->
                 vm.setShutters(fills, palla, khidki)
                 showShutterSheet = false

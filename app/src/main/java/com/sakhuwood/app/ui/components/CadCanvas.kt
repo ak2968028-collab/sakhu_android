@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import com.sakhuwood.app.cad.findSections
 import com.sakhuwood.app.render.ShutterPainter
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -107,6 +108,7 @@ fun CadCanvas(
     onCurveGripLive: (barId: String, curveHeightIn: Double) -> Unit,
     onHudUpdate: (LiveCursorHud?) -> Unit,
     onRequestDirectLength: (start: Point2D, direction: Point2D) -> Unit,
+    onTapSection: (sectionIndex: Int) -> Unit = {},
 ) {
     val density = LocalDensity.current.density
     val haptics = LocalHapticFeedback.current
@@ -478,7 +480,13 @@ fun CadCanvas(
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                 } else {
-                                    onSelectBar(null)
+                                    val secIdx = findSections(latest.bars).indexOfFirst { it.contains(downWorld.x, downWorld.y) }
+                                    if (secIdx >= 0) {
+                                        onSelectBar(null)
+                                        onTapSection(secIdx)
+                                    } else {
+                                        onSelectBar(null)
+                                    }
                                 }
                             }
                         }
