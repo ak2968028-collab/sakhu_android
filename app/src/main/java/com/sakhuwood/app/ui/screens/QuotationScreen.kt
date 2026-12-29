@@ -31,12 +31,14 @@ import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DoorFront
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Today
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewQuilt
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
@@ -109,6 +111,7 @@ fun QuotationScreen(
     state: AppUiState,
     vm: AppViewModel,
     onOpenDraw: () -> Unit,
+    onOpenPalla: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -118,6 +121,7 @@ fun QuotationScreen(
     var showCustomerSheet by remember { mutableStateOf(false) }
     var showAddRowSheet by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var showOptionsSheet by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<QuotationItem?>(null) }
     var catalogSaveItem by remember { mutableStateOf<QuotationItem?>(null) }
     var previewPdfFile by remember { mutableStateOf<File?>(null) }
@@ -196,7 +200,38 @@ fun QuotationScreen(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
+
+            // Charges & PDF options, with the current breakdown at a glance
+            val totals = state.totals
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = AppColors.Bg,
+                border = BorderStroke(1.dp, AppColors.Border),
+                onClick = { showOptionsSheet = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Tune, null, tint = AppColors.WoodDark, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        text = when {
+                            totals.advance > 0 -> "Balance due ₹${formatInr(totals.balance)}"
+                            totals.hasAdjustments -> "Incl. charges on ₹${formatInr(totals.subtotal)}"
+                            else -> "Discount, GST, charges & PDF options"
+                        },
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = AppColors.WoodDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("Edit", fontSize = 11.sp, fontWeight = FontWeight.Black, color = AppColors.Accent)
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
 
             // Primary Highlight Action: Share PDF on WhatsApp!
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -437,14 +472,12 @@ fun QuotationScreen(
                 onClick = { vm.navigate(com.sakhuwood.app.model.AppScreen.CATALOGUE) },
             )
             PillButton(
-                label = "Row",
-                icon = Icons.Outlined.Add,
-                background = Color.White,
-                foreground = AppColors.WoodDark,
-                borderColor = AppColors.Border,
+                label = "Palla",
+                icon = Icons.Outlined.DoorFront,
+                background = AppColors.Accent,
                 height = 44.dp,
                 fontSize = 11.8f,
-                onClick = { showAddRowSheet = true },
+                onClick = onOpenPalla,
             )
         }
     }
@@ -463,6 +496,18 @@ fun QuotationScreen(
         )
     }
 
+    if (showOptionsSheet) {
+        QuoteOptionsSheet(
+            meta = state.meta,
+            onSave = {
+                vm.updateMeta(it)
+                showOptionsSheet = false
+                vm.showToast("Quotation options saved")
+            },
+            onDismiss = { showOptionsSheet = false },
+        )
+    }
+
     if (showAddRowSheet) {
         AddCustomRowSheet(
             onAdd = { desc, size, sec, qty, rate ->
@@ -477,7 +522,8 @@ fun QuotationScreen(
     if (editTarget != null) {
         EditItemDialog(
             item = editTarget,
-            onSave = { q, r ->
+            onSave = { q, r, remark ->
+                vm.updateItemRemark(editTarget.id, remark)
                 vm.updateItemQty(editTarget.id, q)
                 vm.updateItemRate(editTarget.id, r)
                 editingItem = null
@@ -589,7 +635,9 @@ private fun QuotationItemRow(
                 }
             }
             Text(
-                text = "${item.sizeLine} • ${item.sectionLabel} • Qty ${item.qty}",
+                text = listOf(item.remark, item.sizeLine, item.sectionLabel, "Qty ${item.qty}")
+                    .filter { it.isNotBlank() }
+                    .joinToString(" • "),
                 fontSize = 10.2.sp,
                 color = AppColors.Muted,
                 maxLines = 1,
@@ -699,7 +747,17 @@ private fun CustomerInfoSheet(
                 label = "Save Details",
                 height = 46.dp,
                 modifier = Modifier.fillMaxWidth(),
-                onClick = { onSave(QuotationMeta(qNo, date, name, phone, address)) },
+                onClick = {
+                    onSave(
+                        meta.copy(
+                            quotationNo = qNo,
+                            date = date,
+                            customerName = name,
+                            customerPhone = phone,
+                            customerAddress = address,
+                        )
+                    )
+                },
             )
         }
     }
@@ -751,11 +809,12 @@ private fun AddCustomRowSheet(
 @Composable
 private fun EditItemDialog(
     item: QuotationItem,
-    onSave: (qty: Int, rate: Double) -> Unit,
+    onSave: (qty: Int, rate: Double, remark: String) -> Unit,
     onSaveToCatalog: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     var qtyTxt by remember { mutableStateOf(item.qty.toString()) }
+    var remark by remember { mutableStateOf(item.remark) }
     var rateTxt by remember { mutableStateOf(formatInr(item.unitPrice, false).replace(",", "")) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -767,6 +826,7 @@ private fun EditItemDialog(
                     CompactNumberField(qtyTxt, { qtyTxt = it }, "Qty", Modifier.weight(0.8f), integer = true)
                     CompactNumberField(rateTxt, { rateTxt = it }, "Rate (₹)", Modifier.weight(1.2f))
                 }
+                RemarkPicker(remark) { remark = it }
                 if (onSaveToCatalog != null) {
                     PillButton(
                         label = "Save to Design Catalogue",
@@ -785,7 +845,11 @@ private fun EditItemDialog(
             PillButton(
                 label = "Update",
                 onClick = {
-                    onSave(max(1, qtyTxt.toIntOrNull() ?: item.qty), max(0.0, CadMath.parseDoubleOr(rateTxt, item.unitPrice)))
+                    onSave(
+                        max(1, qtyTxt.toIntOrNull() ?: item.qty),
+                        max(0.0, CadMath.parseDoubleOr(rateTxt, item.unitPrice)),
+                        remark,
+                    )
                 },
             )
         },

@@ -6,6 +6,8 @@ import com.sakhuwood.app.model.CadBar
 import com.sakhuwood.app.model.CatalogDesign
 import com.sakhuwood.app.model.FrameTemplateType
 import com.sakhuwood.app.model.Point2D
+import com.sakhuwood.app.model.SectionFill
+import com.sakhuwood.app.model.ShutterDesign
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -81,6 +83,13 @@ object CatalogStore {
                 barsArr.put(bo)
             }
             obj.put("bars", barsArr)
+            val fillsArr = JSONArray()
+            for (f in d.fills) {
+                fillsArr.put(
+                    JSONObject().put("x", f.x).put("y", f.y).put("design", f.design.name).put("leaves", f.leaves)
+                )
+            }
+            obj.put("fills", fillsArr)
             arr.put(obj)
         }
         val root = JSONObject()
@@ -125,6 +134,13 @@ object CatalogStore {
                     curveHeightIn = b.optDouble("curve", 0.0),
                 )
             }
+            val fillsArr = obj.optJSONArray("fills") ?: JSONArray()
+            val fills = (0 until fillsArr.length()).mapNotNull { j ->
+                val f = fillsArr.optJSONObject(j) ?: return@mapNotNull null
+                val design = ShutterDesign.entries.firstOrNull { it.name == f.optString("design") }
+                    ?: return@mapNotNull null
+                SectionFill(f.optDouble("x"), f.optDouble("y"), design, f.optInt("leaves", 1).coerceIn(1, 2))
+            }
             if (bars.isNotEmpty()) {
                 val rawId = obj.optString("id", "").trim()
                 val safeId = when {
@@ -140,6 +156,7 @@ object CatalogStore {
                     breadthIn = obj.optDouble("breadthIn", 3.0).coerceAtLeast(0.5),
                     bars = bars,
                     isBuiltIn = false,
+                    fills = fills,
                 )
             }
         }
@@ -189,7 +206,7 @@ object CatalogStore {
 
     private fun designsEquivalent(a: CatalogDesign, b: CatalogDesign): Boolean {
         if (abs(a.widthIn - b.widthIn) > 0.05 || abs(a.breadthIn - b.breadthIn) > 0.05) return false
-        if (a.bars.size != b.bars.size) return false
+        if (a.bars.size != b.bars.size || a.fills != b.fills) return false
         return a.bars.zip(b.bars).all { (ba, bb) ->
             ba.start.distanceTo(bb.start) < 0.1 &&
                 ba.end.distanceTo(bb.end) < 0.1 &&

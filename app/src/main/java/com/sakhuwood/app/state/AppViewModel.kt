@@ -18,8 +18,13 @@ import com.sakhuwood.app.model.ConnectivityInfo
 import com.sakhuwood.app.model.FrameTemplateType
 import com.sakhuwood.app.model.OffsetDirection
 import com.sakhuwood.app.model.Point2D
+import com.sakhuwood.app.cad.formatInr
+import com.sakhuwood.app.model.PallaSpec
 import com.sakhuwood.app.model.QuotationItem
+import com.sakhuwood.app.model.SectionFill
+import com.sakhuwood.app.cad.shutterCost
 import com.sakhuwood.app.model.QuotationMeta
+import com.sakhuwood.app.model.QuotationTotals
 import com.sakhuwood.app.model.fmtDim
 import com.sakhuwood.app.model.formatFeetInches
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +58,8 @@ data class CadWorkspaceState(
     val userInteracted: Boolean = false,
     val fitTrigger: Int = 0,
     val frameNameOverride: String? = null,
+    val remark: String = "",
+    val fills: List<SectionFill> = emptyList(),
 ) {
     val totalLengthIn: Double get() = CadEngine.totalLengthInches(bars)
     val totalLengthFt: Double get() = totalLengthIn / 12.0
@@ -75,7 +82,13 @@ data class AppUiState(
     val builtInDesigns: List<CatalogDesign> = CatalogStore.builtInDesigns(),
     val showSingleCalcOnDraw: Boolean = false,
     val toastMessage: String? = null,
+    val pallaRate: Double = 0.0,
+    val khidkiRate: Double = 0.0,
 ) {
+    /** Shutter price for one frame of the current drawing. */
+    val frameShutterCost: Double
+        get() = shutterCost(cad.bars, cad.fills, cad.breadthIn, pallaRate, khidkiRate)
+
     val allCatalogDesigns: List<CatalogDesign> get() = customDesigns + builtInDesigns
 
     val liveCalc: TimberCalculation
@@ -100,17 +113,20 @@ data class AppUiState(
                 widthIn = cad.widthIn,
                 breadthIn = cad.breadthIn,
                 qty = cad.qty,
-                unitPrice = round2(calc.priceOne),
+                unitPrice = round2(calc.priceOne + frameShutterCost),
                 cftOne = calc.cftOne,
                 bars = cad.bars,
+                fills = cad.fills,
                 widthLabel = if (w > 0.1) formatFeetInches(w) else null,
                 heightLabel = if (h > 0.1) formatFeetInches(h) else null,
                 isLive = true,
+                remark = cad.remark,
             )
             return savedItems + live
         }
 
-    val grandTotal: Double get() = combinedItems.sumOf { it.amount }
+    val totals: QuotationTotals get() = QuotationTotals.of(combinedItems, meta)
+    val grandTotal: Double get() = totals.total
     val totalCft: Double get() = combinedItems.sumOf { it.cftOne * it.qty }
 }
 
@@ -170,6 +186,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     activeTool = CadTool.LINE,
                     fitTrigger = s.cad.fitTrigger + 1,
                     frameNameOverride = null,
+                    remark = "",
+                    fills = emptyList(),
                 ),
             )
         }
@@ -393,6 +411,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     userInteracted = true,
                     fitTrigger = s.cad.fitTrigger + 1,
                     frameNameOverride = null,
+                    remark = "",
+                    fills = emptyList(),
                 ),
             )
         }
@@ -487,6 +507,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             widthIn = cad.widthIn,
             breadthIn = cad.breadthIn,
             bars = cad.bars.mapIndexed { idx, b -> b.copy(id = "c-${seq++}-$idx") },
+            fills = cad.fills,
             isBuiltIn = false,
         )
         _state.update { s ->
@@ -508,6 +529,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             widthIn = item.widthIn,
             breadthIn = item.breadthIn,
             bars = item.bars.mapIndexed { idx, b -> b.copy(id = "c-${seq++}-$idx") },
+            fills = item.fills,
             isBuiltIn = false,
         )
         _state.update { s ->
@@ -525,6 +547,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             widthIn = source.widthIn,
             breadthIn = source.breadthIn,
             bars = source.bars.mapIndexed { idx, b -> b.copy(id = "c-${seq++}-$idx") },
+            fills = source.fills,
             isBuiltIn = false,
         )
         _state.update { s ->
@@ -634,6 +657,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     activeTool = CadTool.SELECT,
                     fitTrigger = s.cad.fitTrigger + 1,
                     frameNameOverride = design.name,
+                    remark = "",
+                    fills = design.fills,
                 ),
             )
         }
@@ -657,8 +682,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             widthIn = design.widthIn,
             breadthIn = design.breadthIn,
             qty = qty.coerceAtLeast(1),
-            unitPrice = round2(calc.priceOne),
+            unitPrice = round2(
+                calc.priceOne + shutterCost(
+                    design.bars, design.fills, design.breadthIn, _state.value.pallaRate, _state.value.khidkiRate,
+                )
+            ),
             cftOne = calc.cftOne,
+            fills = design.fills,
             bars = design.bars.mapIndexed { idx, b -> b.copy(id = "q-${seq++}-$idx") },
             widthLabel = if (w > 0.1) formatFeetInches(w) else null,
             heightLabel = if (h > 0.1) formatFeetInches(h) else null,
@@ -690,9 +720,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             widthIn = s.cad.widthIn,
             breadthIn = s.cad.breadthIn,
             qty = s.cad.qty,
-            unitPrice = round2(calc.priceOne),
+            unitPrice = round2(calc.priceOne + s.frameShutterCost),
             cftOne = calc.cftOne,
             bars = s.cad.bars,
+            fills = s.cad.fills,
+            remark = s.cad.remark,
             widthLabel = if (w > 0.1) formatFeetInches(w) else null,
             heightLabel = if (h > 0.1) formatFeetInches(h) else null,
             isLive = false,
@@ -701,6 +733,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             cur.copy(
                 savedItems = cur.savedItems + item,
                 showLiveInQuote = false,
+                cad = cur.cad.copy(remark = ""),
                 screen = if (navigateToQuote) AppScreen.QUOTE else cur.screen,
                 toastMessage = "Frame saved to quotation",
             )
@@ -745,6 +778,57 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             unitPrice = rate.coerceAtLeast(0.0),
         )
         _state.update { it.copy(savedItems = it.savedItems + item, toastMessage = "Row added") }
+    }
+
+    fun setShutters(fills: List<SectionFill>, pallaRate: Double, khidkiRate: Double) {
+        _state.update {
+            it.copy(
+                showLiveInQuote = true,
+                pallaRate = pallaRate,
+                khidkiRate = khidkiRate,
+                cad = it.cad.copy(fills = fills, userInteracted = true),
+            )
+        }
+    }
+
+    fun setRemark(remark: String) {
+        _state.update { it.copy(cad = it.cad.copy(remark = remark.trim())) }
+    }
+
+    fun addPalla(spec: PallaSpec, qty: Int, remark: String) {
+        if (spec.areaSqFt <= 0.0 || spec.ratePerSqFt <= 0.0) {
+            showToast("Enter palla size and rate")
+            return
+        }
+        val item = QuotationItem(
+            id = nextId("palla"),
+            description = if (spec.leaves > 1) "Door Palla (Double Leaf)" else "Door Palla (Single Leaf)",
+            sizeLine = "${formatFeetInches(spec.widthIn)} × ${formatFeetInches(spec.heightIn)} • " +
+                "${round2(spec.areaSqFt)} sq ft @ ₹${formatInr(spec.ratePerSqFt, false)}",
+            sectionLabel = "Palla",
+            qty = qty.coerceAtLeast(1),
+            unitPrice = round2(spec.areaSqFt * spec.ratePerSqFt),
+            remark = remark.trim(),
+            palla = spec,
+        )
+        _state.update {
+            it.copy(
+                savedItems = it.savedItems + item,
+                pallaRate = spec.ratePerSqFt,
+                screen = AppScreen.QUOTE,
+                toastMessage = "Palla added to quotation",
+            )
+        }
+    }
+
+    fun updateItemRemark(id: String, remark: String) {
+        if (id == LIVE_ITEM_ID) {
+            setRemark(remark)
+            return
+        }
+        _state.update { s ->
+            s.copy(savedItems = s.savedItems.map { if (it.id == id) it.copy(remark = remark.trim()) else it })
+        }
     }
 
     fun updateItemQty(id: String, qty: Int) {

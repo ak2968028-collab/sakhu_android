@@ -268,7 +268,20 @@ data class CatalogDesign(
     val breadthIn: Double,
     val bars: List<CadBar>,
     val isBuiltIn: Boolean = false,
+    val fills: List<SectionFill> = emptyList(),
 )
+
+/** A door shutter (palla) priced by face area. [widthIn] is the whole opening across all leaves. */
+data class PallaSpec(
+    val widthIn: Double,
+    val heightIn: Double,
+    val leaves: Int,
+    val panels: Int,
+    val ratePerSqFt: Double,
+) {
+    val areaSqFt: Double get() = widthIn * heightIn / 144.0
+    val leafWidthIn: Double get() = widthIn / leaves.coerceAtLeast(1)
+}
 
 data class QuotationItem(
     val id: String,
@@ -284,6 +297,9 @@ data class QuotationItem(
     val widthLabel: String? = null,
     val heightLabel: String? = null,
     val isLive: Boolean = false,
+    val remark: String = "",
+    val palla: PallaSpec? = null,
+    val fills: List<SectionFill> = emptyList(),
 ) {
     val amount: Double get() = unitPrice * qty
 }
@@ -294,7 +310,52 @@ data class QuotationMeta(
     val customerName: String = "",
     val customerPhone: String = "",
     val customerAddress: String = "",
+    val discountPct: Double = 0.0,
+    val gstPct: Double = 0.0,
+    val labourCharge: Double = 0.0,
+    val transportCharge: Double = 0.0,
+    val advancePaid: Double = 0.0,
+    val notes: String = "",
+    val includeDrawings: Boolean = true,
+    val includeCuttingList: Boolean = true,
+    val includeBankDetails: Boolean = true,
 )
+
+/** Money breakdown of a quotation. Every extra defaults to zero, so total == subtotal. */
+data class QuotationTotals(
+    val subtotal: Double,
+    val discount: Double,
+    val labour: Double,
+    val transport: Double,
+    val gst: Double,
+    val total: Double,
+    val advance: Double,
+) {
+    val balance: Double get() = total - advance
+    val hasAdjustments: Boolean get() = discount > 0 || labour > 0 || transport > 0 || gst > 0
+
+    companion object {
+        /** Discount applies to timber only; GST applies to (discounted timber + labour + transport). */
+        fun of(items: List<QuotationItem>, meta: QuotationMeta): QuotationTotals {
+            fun paise(v: Double) = (v * 100.0).roundToInt() / 100.0
+            val sub = paise(items.sumOf { it.amount })
+            val discount = paise(sub * meta.discountPct.coerceIn(0.0, 100.0) / 100.0)
+            val labour = paise(meta.labourCharge.coerceAtLeast(0.0))
+            val transport = paise(meta.transportCharge.coerceAtLeast(0.0))
+            val taxable = sub - discount + labour + transport
+            val gst = paise(taxable * meta.gstPct.coerceIn(0.0, 100.0) / 100.0)
+            return QuotationTotals(
+                subtotal = sub,
+                discount = discount,
+                labour = labour,
+                transport = transport,
+                gst = gst,
+                total = paise(taxable + gst),
+                advance = paise(meta.advancePaid.coerceAtLeast(0.0)),
+            )
+        }
+    }
+}
 
 enum class AppScreen { HOME, DRAW, QUOTE, CATALOGUE, MAP }
 

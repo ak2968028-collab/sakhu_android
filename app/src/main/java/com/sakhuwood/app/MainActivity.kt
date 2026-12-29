@@ -43,12 +43,23 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.sakhuwood.app.ui.components.UpdateDialog
+import com.sakhuwood.app.update.AppUpdater
+import com.sakhuwood.app.update.UpdateInfo
+import com.sakhuwood.app.update.UpdateState
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,8 +77,10 @@ import com.sakhuwood.app.ui.screens.CatalogueScreen
 import com.sakhuwood.app.ui.screens.DrawScreen
 import com.sakhuwood.app.ui.screens.HomeScreen
 import com.sakhuwood.app.ui.screens.MapScreen
+import com.sakhuwood.app.ui.screens.PallaSheet
 import com.sakhuwood.app.ui.screens.QuotationScreen
 import com.sakhuwood.app.ui.screens.SingleWoodCalcSheet
+import com.sakhuwood.app.ui.components.woodGrain
 import com.sakhuwood.app.ui.theme.AppColors
 import com.sakhuwood.app.ui.theme.SakhuWoodTheme
 
@@ -89,6 +102,78 @@ private fun SakhuApp(vm: AppViewModel) {
     val state by vm.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var showHomeSingleCalc by remember { mutableStateOf(false) }
+    var showPalla by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
+    var pendingPermissionRetry by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+
+    fun checkUpdates(manual: Boolean) {
+        if (updateState is UpdateState.Checking || updateState is UpdateState.Downloading) return
+        if (manual) updateState = UpdateState.Checking
+        scope.launch {
+            val result = AppUpdater.checkForUpdate(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
+            when (result) {
+                is UpdateState.Available -> {
+                    updateState = result
+                    showUpdateDialog = true
+                }
+                UpdateState.UpToDate -> {
+                    updateState = UpdateState.UpToDate
+                    if (manual) vm.showToast("App is up to date (v${BuildConfig.VERSION_NAME})")
+                }
+                is UpdateState.Error -> {
+                    if (manual) {
+                        updateState = result
+                        showUpdateDialog = true
+                    } else {
+                        updateState = UpdateState.Idle
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    fun startUpdateDownload(info: UpdateInfo) {
+        updateState = UpdateState.Downloading(info, 0, 0L, 0L)
+        showUpdateDialog = true
+        scope.launch {
+            try {
+                val file = AppUpdater.downloadApk(context, info) { pct, done, total ->
+                    updateState = UpdateState.Downloading(info, pct, done, total)
+                }
+                val launched = runCatching { AppUpdater.launchInstall(context, file) }.getOrDefault(false)
+                pendingPermissionRetry = !launched
+                updateState = UpdateState.ReadyToInstall(info, file, needsInstallPermission = !launched)
+            } catch (e: Exception) {
+                updateState = UpdateState.Error(e.message ?: "Download failed", info)
+            }
+        }
+    }
+
+    // Silent update check on startup
+    LaunchedEffect(Unit) {
+        checkUpdates(manual = false)
+    }
+
+    // Auto-resume installer when returning from "Install unknown apps" settings
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && pendingPermissionRetry) {
+                val ready = updateState as? UpdateState.ReadyToInstall
+                if (ready != null && AppUpdater.canInstallPackages(context)) {
+                    pendingPermissionRetry = false
+                    updateState = ready.copy(needsInstallPermission = false)
+                    runCatching { AppUpdater.launchInstall(context, ready.apkFile) }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(state.toastMessage) {
         val msg = state.toastMessage ?: return@LaunchedEffect
@@ -122,8 +207,8 @@ private fun SakhuApp(vm: AppViewModel) {
         },
         topBar = {
             if (!isFullPageDraw) {
-                Surface(color = AppColors.Bg, modifier = Modifier.fillMaxWidth()) {
-                    Column {
+                Surface(color = AppColors.WoodDark, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.woodGrain()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -136,13 +221,13 @@ private fun SakhuApp(vm: AppViewModel) {
                                     .size(36.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(
-                                        Brush.linearGradient(listOf(AppColors.WoodDark, AppColors.WoodLight))
+                                        Brush.linearGradient(listOf(AppColors.Gold, AppColors.WoodLight))
                                     ),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     "SW",
-                                    color = Color.White,
+                                    color = AppColors.WoodDark,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Black,
                                     letterSpacing = 0.8.sp,
@@ -154,20 +239,20 @@ private fun SakhuApp(vm: AppViewModel) {
                                     text = ShopInfo.NAME,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Black,
-                                    color = AppColors.Ink,
+                                    color = Color.White,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = "Desi Sakhu • Real-Scale CAD & Quotation",
                                     fontSize = 10.sp,
-                                    color = AppColors.Muted,
+                                    color = AppColors.Gold,
                                     maxLines = 1,
                                 )
                             }
                             Spacer(Modifier.width(6.dp))
                             Surface(
-                                color = AppColors.WoodDark,
+                                color = Color.Black.copy(alpha = 0.35f),
                                 shape = RoundedCornerShape(99.dp),
                             ) {
                                 Text(
@@ -179,20 +264,20 @@ private fun SakhuApp(vm: AppViewModel) {
                                 )
                             }
                         }
-                        HorizontalDivider(color = AppColors.Border, thickness = 1.dp)
+                        HorizontalDivider(color = AppColors.Gold.copy(alpha = 0.6f), thickness = 1.dp)
                     }
                 }
             }
         },
         bottomBar = {
             if (!isFullPageDraw) {
-                Surface(color = Color.White, shadowElevation = 4.dp) {
+                Surface(color = Color.White, shadowElevation = 12.dp) {
                     Column {
                         HorizontalDivider(color = AppColors.Border, thickness = 0.8.dp)
                         NavigationBar(
                             containerColor = Color.White,
                             tonalElevation = 0.dp,
-                            modifier = Modifier.height(62.dp),
+                            modifier = Modifier.height(74.dp),
                         ) {
                             val navColors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = AppColors.Accent,
@@ -273,6 +358,20 @@ private fun SakhuApp(vm: AppViewModel) {
                     onNavigate = vm::navigate,
                     onOpenSingleCalc = { showHomeSingleCalc = true },
                     onChangeRate = vm::setRate,
+                    onOpenTemplate = { template ->
+                        vm.openPresetInDraw(template, state.cad.widthIn, state.cad.breadthIn)
+                    },
+                    onToast = vm::showToast,
+                    onOpenPalla = { showPalla = true },
+                    onCheckUpdates = {
+                        val ready = updateState as? UpdateState.ReadyToInstall
+                        if (updateState is UpdateState.Available || ready != null) {
+                            showUpdateDialog = true
+                        } else {
+                            checkUpdates(manual = true)
+                        }
+                    },
+                    hasUpdate = updateState is UpdateState.Available || updateState is UpdateState.ReadyToInstall,
                 )
 
                 AppScreen.DRAW -> DrawScreen(
@@ -286,6 +385,7 @@ private fun SakhuApp(vm: AppViewModel) {
                     state = state,
                     vm = vm,
                     onOpenDraw = { vm.navigate(AppScreen.DRAW) },
+                    onOpenPalla = { showPalla = true },
                 )
 
                 AppScreen.CATALOGUE -> CatalogueScreen(state = state, vm = vm)
@@ -293,6 +393,17 @@ private fun SakhuApp(vm: AppViewModel) {
                 AppScreen.MAP -> MapScreen(onToast = vm::showToast)
             }
         }
+    }
+
+    if (showPalla) {
+        PallaSheet(
+            initialRate = state.pallaRate,
+            onAdd = { spec, qty, remark ->
+                showPalla = false
+                vm.addPalla(spec, qty, remark)
+            },
+            onDismiss = { showPalla = false },
+        )
     }
 
     if (showHomeSingleCalc) {
@@ -305,6 +416,22 @@ private fun SakhuApp(vm: AppViewModel) {
                 vm.addSingleWoodItem(ft, inch, w, b, q)
             },
             onDismiss = { showHomeSingleCalc = false },
+        )
+    }
+
+    if (showUpdateDialog) {
+        UpdateDialog(
+            state = updateState,
+            onStartDownload = { startUpdateDownload(it) },
+            onInstall = {
+                val ready = updateState as? UpdateState.ReadyToInstall ?: return@UpdateDialog
+                val launched = runCatching { AppUpdater.launchInstall(context, ready.apkFile) }.getOrDefault(false)
+                pendingPermissionRetry = !launched
+                updateState = ready.copy(needsInstallPermission = !launched)
+            },
+            onRetry = { checkUpdates(manual = true) },
+            onOpenReleases = { url -> AppUpdater.openReleasesPage(context, url ?: AppUpdater.RELEASES_PAGE_URL) },
+            onDismiss = { showUpdateDialog = false },
         )
     }
 }

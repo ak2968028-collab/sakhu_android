@@ -2,6 +2,7 @@ package com.sakhuwood.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,8 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -27,6 +26,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
@@ -45,7 +48,7 @@ fun AppCard(
     color: Color = AppColors.Surface,
     borderColor: Color = AppColors.Border,
     contentPadding: PaddingValues = PaddingValues(12.dp),
-    elevation: Dp = 1.dp,
+    elevation: Dp = 3.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -72,27 +75,34 @@ fun PillButton(
     height: Dp = 42.dp,
     fontSize: Float = 12.5f,
 ) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.height(height),
-        shape = RoundedCornerShape(12.dp),
-        border = borderColor?.let { BorderStroke(1.dp, it) },
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = background,
-            contentColor = foreground,
-            disabledContainerColor = background.copy(alpha = 0.42f),
-            disabledContentColor = foreground.copy(alpha = 0.72f),
-        ),
+    val shape = RoundedCornerShape(12.dp)
+    // Raised, lit-from-above look: a soft gradient over the fill plus a bevel on the edge.
+    val bevel = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.28f)))
+    val content = if (enabled) foreground else foreground.copy(alpha = 0.72f)
+    Row(
+        modifier = modifier
+            .height(height)
+            .shadow(if (enabled) 3.dp else 0.dp, shape)
+            .clip(shape)
+            .background(background.copy(alpha = if (enabled) 1f else 0.42f))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.14f), Color.Transparent, Color.Black.copy(alpha = 0.10f))
+                )
+            )
+            .border(borderColor?.let { BorderStroke(1.dp, it) } ?: BorderStroke(1.dp, bevel), shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+            Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(5.dp))
         }
         Text(
             text = label,
+            color = content,
             fontSize = fontSize.sp,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1,

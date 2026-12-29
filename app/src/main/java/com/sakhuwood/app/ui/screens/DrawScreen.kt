@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.outlined.DoorFront
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Calculate
@@ -85,6 +88,7 @@ import androidx.compose.ui.unit.sp
 import com.sakhuwood.app.cad.CadEngine
 import com.sakhuwood.app.cad.CadMath
 import com.sakhuwood.app.cad.calculateTimberPrice
+import com.sakhuwood.app.cad.fittedSections
 import com.sakhuwood.app.cad.formatCft
 import com.sakhuwood.app.cad.formatInr
 import com.sakhuwood.app.data.CommonWoodSections
@@ -130,6 +134,8 @@ fun DrawScreen(
     var showSpecsSheet by remember { mutableStateOf(false) }
     var showQuickAddSheet by remember { mutableStateOf(false) }
     var showSaveCatalogDialog by remember { mutableStateOf(false) }
+    var showSaveSheet by remember { mutableStateOf(false) }
+    var showShutterSheet by remember { mutableStateOf(false) }
     var directLengthReq by remember { mutableStateOf<Pair<Point2D, Point2D>?>(null) }
 
     Column(
@@ -193,7 +199,7 @@ fun DrawScreen(
                         )
                     }
                     Text(
-                        text = "${cad.bars.size} ${if (cad.bars.size == 1) "line" else "lines"} • ${formatFeetInches(cad.totalLengthIn)} • ₹${formatInr(calc.priceTotal, false)}",
+                        text = "${cad.bars.size} ${if (cad.bars.size == 1) "line" else "lines"} • ${formatFeetInches(cad.totalLengthIn)} • ₹${formatInr(calc.priceTotal + state.frameShutterCost * cad.qty, false)}",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = AppColors.Accent,
@@ -269,17 +275,27 @@ fun DrawScreen(
             )
 
             // Top-left floating quick CAD pills (offset clear of top/left rulers!)
+            val shutterCount = remember(cad.bars, cad.fills) { fittedSections(cad.bars, cad.fills).size }
             Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 34.dp, top = 34.dp),
+                    .padding(start = 34.dp, top = 34.dp, end = 52.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
                     FloatingPill(
                         label = "Shape ▾",
                         icon = Icons.Outlined.ViewQuilt,
                         onClick = { showTemplatesSheet = true },
+                    )
+                    FloatingPill(
+                        label = if (shutterCount > 0) "Palla / Khidki ($shutterCount)" else "Palla / Khidki",
+                        icon = Icons.Outlined.DoorFront,
+                        onClick = { showShutterSheet = true },
                     )
                     FloatingPill(
                         label = "${cad.sectionShort} ▾",
@@ -549,7 +565,7 @@ fun DrawScreen(
                     background = AppColors.Accent,
                     height = 44.dp,
                     modifier = Modifier.weight(1.38f),
-                    onClick = { vm.saveCurrentFrameToQuote(navigateToQuote = true) },
+                    onClick = { showSaveSheet = true },
                 )
             }
         }
@@ -608,6 +624,32 @@ fun DrawScreen(
                 showSaveCatalogDialog = false
             },
             onDismiss = { showSaveCatalogDialog = false },
+        )
+    }
+
+    if (showShutterSheet) {
+        ShutterSheet(
+            cad = cad,
+            pallaRate = state.pallaRate,
+            khidkiRate = state.khidkiRate,
+            onApply = { fills, palla, khidki ->
+                vm.setShutters(fills, palla, khidki)
+                showShutterSheet = false
+            },
+            onDismiss = { showShutterSheet = false },
+        )
+    }
+
+    if (showSaveSheet) {
+        SaveFrameSheet(
+            title = cad.frameTitle,
+            initialRemark = cad.remark,
+            onSave = { remark ->
+                showSaveSheet = false
+                vm.setRemark(remark)
+                vm.saveCurrentFrameToQuote(navigateToQuote = true)
+            },
+            onDismiss = { showSaveSheet = false },
         )
     }
 

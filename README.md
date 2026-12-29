@@ -24,11 +24,11 @@ Professional, single-screen interactive **AutoCAD-style real-scale wood frame pl
   - **Real-Scale Timber Cross-Section Rendering** (toggle proportional thickness vs. wireframe)
   - **Parametric Resize with Connected Stretch** — tap any bar to edit exact Feet/Inches with connected corners staying locked & real-scaled; drag AutoCAD grips in `Select` mode.
   - **Undo / Redo** stack + 7 ready real-scale templates (`Blank`, `U-Door`, `Full Box`, `Double Door`, `Win 1-Bar`, `Win 2-Bar`, `Vent Grid`).
-- **Single-Screen Non-Scrollable Design**
-  - `Home`, `CAD Draw`, `Quotation`, `Photos` (paged 2×3 grid + swipe zoom viewer), and `Map` all fit cleanly on a single screen without vertical scrolling.
-- **Professional A4 Vector PDF & Direct WhatsApp PDF Sharing**
-  - Native offline Android `PdfDocument` generator with real-scale CAD elevation diagrams, wood thickness, joint markers, dimension ticks, item table, CFT summary, bank details, and signatory block.
-  - **One-tap WhatsApp PDF sharing** via `FileProvider` (targets customer's WhatsApp chat when phone number is filled, with automatic fallback).
+- **Mobile UI** with a code-drawn wood-grain theme; scrollable `Home` with frame templates, shop tools and a shareable rate card.
+- **Quotation options**: discount %, GST %, labour, transport, advance, notes, and switches for the PDF sections.
+- **Engineering-style A4 PDF & WhatsApp sharing**
+  - Ruled item table, totals with amount in words, to-scale elevations with dimension lines, cutting list, bank details and signatory.
+  - **One-tap WhatsApp PDF sharing** via `FileProvider` (targets the customer's chat when a phone number is filled).
   - Built-in zoomable A4 `PdfRenderer` preview + Android `PrintManager` + WhatsApp text + clipboard copy.
 
 ## Build & Test

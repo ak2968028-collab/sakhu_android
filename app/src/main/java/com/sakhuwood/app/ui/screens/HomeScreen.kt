@@ -1,6 +1,26 @@
 package com.sakhuwood.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import com.sakhuwood.app.ui.components.woodGrain
+import com.sakhuwood.app.ui.components.FramePreview
+import com.sakhuwood.app.pdf.ShareUtils
+import com.sakhuwood.app.model.FrameTemplateType
+import com.sakhuwood.app.data.CommonWoodSections
+import com.sakhuwood.app.cad.calculateTimberPrice
+import com.sakhuwood.app.cad.CadEngine
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.outlined.CurrencyRupee
+import androidx.compose.material.icons.outlined.DoorFront
+import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +42,9 @@ import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.ViewQuilt
+import com.sakhuwood.app.BuildConfig
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -66,13 +88,25 @@ fun HomeScreen(
     onNavigate: (AppScreen) -> Unit,
     onOpenSingleCalc: () -> Unit,
     onChangeRate: (Double) -> Unit,
+    onOpenTemplate: (FrameTemplateType) -> Unit,
+    onToast: (String) -> Unit,
+    onOpenPalla: () -> Unit,
+    onCheckUpdates: () -> Unit = {},
+    hasUpdate: Boolean = false,
 ) {
     var showRateDialog by remember { mutableStateOf(false) }
+    var showRateCard by remember { mutableStateOf(false) }
+    val templates = remember {
+        FrameTemplateType.entries
+            .filter { it != FrameTemplateType.BLANK }
+            .map { it to CadEngine.templateSpec(it, "home-${it.name}").bars }
+    }
     val quoteCount = state.combinedItems.size
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -80,11 +114,11 @@ fun HomeScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(
-                    Brush.linearGradient(listOf(AppColors.WoodDark, AppColors.WoodMid))
-                )
-                .padding(horizontal = 16.dp, vertical = 18.dp),
+                .shadow(8.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
+                .woodGrain(seed = 21)
+                .border(1.dp, AppColors.Gold.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                .padding(horizontal = 16.dp, vertical = 22.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -163,65 +197,78 @@ fun HomeScreen(
             )
         }
 
-        // 3. Shop Tools Card
+        // 3. Ready frame templates
+        SectionHeader(title = "Start from a frame")
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            templates.forEach { (type, bars) ->
+                Surface(
+                    onClick = { onOpenTemplate(type) },
+                    modifier = Modifier.width(104.dp).padding(bottom = 4.dp),
+                    color = Color.White,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, AppColors.Border),
+                    shadowElevation = 3.dp,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        FramePreview(
+                            bars,
+                            Modifier
+                                .fillMaxWidth()
+                                .height(104.dp)
+                                .background(Brush.verticalGradient(listOf(Color.White, AppColors.Warm)))
+                                .padding(8.dp),
+                        )
+                        Text(
+                            text = type.label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = AppColors.Ink,
+                            maxLines = 1,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Shop Tools Card
         AppCard(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
         ) {
             SectionHeader(title = "Shop Tools", modifier = Modifier.padding(horizontal = 2.dp))
             Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                ToolTile(
-                    icon = Icons.Outlined.Edit,
-                    label = "Draw",
-                    bg = AppColors.Accent,
-                    tint = Color.White,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenDraw,
-                )
-                ToolTile(
-                    icon = Icons.Outlined.Calculate,
-                    label = "Single Calc",
-                    bg = AppColors.Chip,
-                    tint = AppColors.WoodDark,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenSingleCalc,
-                )
+            Row(modifier = Modifier.fillMaxWidth()) {
+                ToolTile(Icons.Outlined.Edit, "CAD Draw", AppColors.Accent, Color.White, Modifier.weight(1f), onClick = onOpenDraw)
+                ToolTile(Icons.Outlined.Calculate, "Wood Calc", AppColors.Chip, AppColors.WoodDark, Modifier.weight(1f), onClick = onOpenSingleCalc)
+                ToolTile(Icons.Outlined.TableChart, "Rate Card", AppColors.Chip, AppColors.WoodDark, Modifier.weight(1f)) { showRateCard = true }
+                ToolTile(Icons.Outlined.CurrencyRupee, "Set Rate", AppColors.Chip, AppColors.WoodDark, Modifier.weight(1f)) { showRateDialog = true }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth()) {
                 ToolTile(
                     icon = Icons.Outlined.ReceiptLong,
-                    label = "Quote",
+                    label = "Quotation",
                     badge = if (quoteCount > 0) "$quoteCount" else null,
                     bg = AppColors.WoodDark,
                     tint = Color.White,
                     modifier = Modifier.weight(1f),
                     onClick = { onNavigate(AppScreen.QUOTE) },
                 )
-                ToolTile(
-                    icon = Icons.Outlined.ViewQuilt,
-                    label = "Catalogue",
-                    sub = "${state.allCatalogDesigns.size}",
-                    bg = AppColors.Chip,
-                    tint = AppColors.WoodDark,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onNavigate(AppScreen.CATALOGUE) },
-                )
-                ToolTile(
-                    icon = Icons.Outlined.LocationOn,
-                    label = "Map",
-                    bg = AppColors.Chip,
-                    tint = AppColors.WoodDark,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onNavigate(AppScreen.MAP) },
-                )
+                ToolTile(Icons.Outlined.ViewQuilt, "Catalogue", AppColors.Chip, AppColors.WoodDark, Modifier.weight(1f)) {
+                    onNavigate(AppScreen.CATALOGUE)
+                }
+                ToolTile(Icons.Outlined.LocationOn, "Shop Map", AppColors.Chip, AppColors.WoodDark, Modifier.weight(1f)) {
+                    onNavigate(AppScreen.MAP)
+                }
+                ToolTile(Icons.Outlined.DoorFront, "Door Palla", AppColors.Accent, Color.White, Modifier.weight(1f), onClick = onOpenPalla)
             }
         }
 
-        Spacer(Modifier.weight(1f))
-
-        // 4. Compact Shop Identity Footer
+        // 5. Compact Shop Identity Footer
         AppCard(
             modifier = Modifier.fillMaxWidth(),
             color = AppColors.WarmCard,
@@ -264,6 +311,54 @@ fun HomeScreen(
                 }
             }
         }
+
+        // Compact version & update check footer
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Sakhu Wood v${BuildConfig.VERSION_NAME}",
+                fontSize = 11.sp,
+                color = AppColors.Muted,
+                fontWeight = FontWeight.Medium,
+            )
+            Surface(
+                color = if (hasUpdate) AppColors.Accent else AppColors.Warm,
+                shape = RoundedCornerShape(99.dp),
+                onClick = onCheckUpdates,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        Icons.Outlined.SystemUpdate,
+                        contentDescription = "Check for updates",
+                        tint = if (hasUpdate) Color.White else AppColors.WoodDark,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = if (hasUpdate) "Update available" else "Check for updates",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (hasUpdate) Color.White else AppColors.WoodDark,
+                    )
+                }
+            }
+        }
+    }
+
+    if (showRateCard) {
+        RateCardSheet(
+            ratePerCft = state.ratePerCft,
+            onToast = onToast,
+            onDismiss = { showRateCard = false },
+        )
     }
 
     if (showRateDialog) {
@@ -418,6 +513,63 @@ private fun ToolTile(
                 color = AppColors.Muted,
                 fontWeight = FontWeight.SemiBold,
             )
+        }
+    }
+}
+
+/** Price of one running foot for each common section at today's rate, ready to share. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RateCardSheet(ratePerCft: Double, onToast: (String) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val rows = CommonWoodSections.map {
+        it to calculateTimberPrice(1.0, it.widthIn, it.breadthIn, ratePerCft).priceOne
+    }
+    val shareText = buildString {
+        appendLine("*${ShopInfo.NAME}*")
+        appendLine("Desi Sakhu rate: ₹${formatRate(ratePerCft)} per CFT")
+        rows.forEach { (s, price) -> appendLine("${s.shortLabel}  —  ₹${formatInr(price)} per running ft") }
+    }.trim()
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color.White,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 24.dp)) {
+            Text("Rate Card", fontSize = 18.sp, fontWeight = FontWeight.Black, color = AppColors.WoodDark)
+            Text("At ₹${formatRate(ratePerCft)} per CFT", fontSize = 12.sp, color = AppColors.Muted)
+            Spacer(Modifier.height(12.dp))
+            rows.forEach { (section, price) ->
+                HorizontalDivider(color = AppColors.Border)
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(section.label, fontSize = 12.5.sp, color = AppColors.Ink, modifier = Modifier.weight(1f))
+                    Text("₹${formatInr(price)}/ft", fontSize = 13.sp, fontWeight = FontWeight.Black, color = AppColors.Accent)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(
+                    label = "Share on WhatsApp",
+                    background = AppColors.WhatsApp,
+                    height = 46.dp,
+                    modifier = Modifier.weight(1.4f),
+                    onClick = {
+                        runCatching { ShareUtils.shareTextOnWhatsApp(context, shareText) }
+                            .onFailure { onToast("No app available to open WhatsApp") }
+                    },
+                )
+                PillButton(
+                    label = "Copy",
+                    background = AppColors.WoodDark,
+                    height = 46.dp,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        ShareUtils.copyToClipboard(context, "Rate card", shareText)
+                        onToast("Rate card copied")
+                    },
+                )
+            }
         }
     }
 }

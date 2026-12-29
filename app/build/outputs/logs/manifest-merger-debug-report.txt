@@ -1,20 +1,20 @@
 -- Merging decision tree log ---
 provider#androidx.core.content.FileProvider
-INJECTED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:26:9-34:20
+INJECTED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:27:9-35:20
 	android:grantUriPermissions
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:30:13-47
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:31:13-47
 	android:authorities
 		INJECTED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:28:13-64
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:29:13-64
 	android:exported
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:29:13-37
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:30:13-37
 	android:name
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:27:13-62
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:28:13-62
 manifest
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:2:1-54:12
-INJECTED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:2:1-54:12
-INJECTED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:2:1-54:12
-INJECTED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:2:1-54:12
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:2:1-55:12
+INJECTED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:2:1-55:12
+INJECTED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:2:1-55:12
+INJECTED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:2:1-55:12
 MERGED from [androidx.compose.material3:material3-android:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/1eabec4cbcbf300a1d5ed85ceea9145e/transformed/material3/AndroidManifest.xml:17:1-22:12
 MERGED from [androidx.compose.animation:animation-core-android:1.10.6] /home/anas/.gradle/caches/9.1.0/transforms/a1980fbfdc1d61b18df91d757982092d/transformed/animation-core/AndroidManifest.xml:2:1-7:12
 MERGED from [androidx.compose.material:material-ripple-android:1.10.6] /home/anas/.gradle/caches/9.1.0/transforms/43da1f35788e8d4113a8357818f95f40/transformed/material-ripple/AndroidManifest.xml:2:1-7:12
@@ -88,9 +88,13 @@ uses-permission#android.permission.INTERNET
 ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:4:5-67
 	android:name
 		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:4:22-64
+uses-permission#android.permission.REQUEST_INSTALL_PACKAGES
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:5:5-83
+	android:name
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:5:22-80
 application
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:6:5-35:19
-INJECTED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:6:5-35:19
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:7:5-36:19
+INJECTED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:7:5-36:19
 MERGED from [androidx.window:window:1.5.0] /home/anas/.gradle/caches/9.1.0/transforms/68395e5eedaa3fd5e959908a9ffc8e40/transformed/window-1.5.0/AndroidManifest.xml:22:5-29:19
 MERGED from [androidx.window:window:1.5.0] /home/anas/.gradle/caches/9.1.0/transforms/68395e5eedaa3fd5e959908a9ffc8e40/transformed/window-1.5.0/AndroidManifest.xml:22:5-29:19
 MERGED from [androidx.emoji2:emoji2:1.4.0] /home/anas/.gradle/caches/9.1.0/transforms/e0dcf287a5cc31bb462a4fe706b46955/transformed/emoji2-1.4.0/AndroidManifest.xml:23:5-33:19
@@ -110,79 +114,79 @@ MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] /home/anas/
 	android:appComponentFactory
 		ADDED from [androidx.core:core:1.18.0] /home/anas/.gradle/caches/9.1.0/transforms/a47bca5666990485dffbdb3b59d5f3c7/transformed/core-1.18.0/AndroidManifest.xml:28:18-86
 	android:supportsRtl
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:11:9-35
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:12:9-35
 	android:label
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:9:9-41
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:10:9-41
 	android:roundIcon
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:10:9-48
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:11:9-48
 	android:icon
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:8:9-43
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:9:9-43
 	android:allowBackup
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:7:9-35
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:8:9-35
 	android:theme
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:12:9-47
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:13:9-47
 activity#com.sakhuwood.app.MainActivity
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:14:9-24:20
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:15:9-25:20
 	android:screenOrientation
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:17:13-49
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:18:13-49
 	android:windowSoftInputMode
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:18:13-55
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:19:13-55
 	android:exported
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:16:13-36
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:17:13-36
 	android:configChanges
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:19:13-122
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:20:13-122
 	android:name
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:15:13-41
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:16:13-41
 intent-filter#action:name:android.intent.action.MAIN+category:name:android.intent.category.LAUNCHER
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:20:13-23:29
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:21:13-24:29
 action#android.intent.action.MAIN
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:21:17-69
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:22:17-69
 	android:name
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:21:25-66
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:22:25-66
 category#android.intent.category.LAUNCHER
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:22:17-77
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:23:17-77
 	android:name
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:22:27-74
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:23:27-74
 queries
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:37:5-52:15
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:38:5-53:15
 package#com.whatsapp
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:38:9-48
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:39:9-48
 	android:name
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:38:18-45
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:39:18-45
 package#com.whatsapp.w4b
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:39:9-52
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:40:9-52
 	android:name
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:39:18-49
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:40:18-49
 intent#action:name:android.intent.action.VIEW+data:scheme:https
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:40:9-43:18
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:41:9-44:18
 action#android.intent.action.VIEW
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:41:13-65
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:42:13-65
 	android:name
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:41:21-62
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:42:21-62
 data
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:42:13-44
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:43:13-44
 	android:scheme
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:42:19-41
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:43:19-41
 	android:mimeType
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:50:19-53
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:51:19-53
 intent#action:name:android.intent.action.DIAL+data:scheme:tel
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:44:9-47:18
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:45:9-48:18
 action#android.intent.action.DIAL
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:45:13-65
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:46:13-65
 	android:name
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:45:21-62
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:46:21-62
 intent#action:name:android.intent.action.SEND+data:mimeType:application/pdf
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:48:9-51:18
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:49:9-52:18
 action#android.intent.action.SEND
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:49:13-65
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:50:13-65
 	android:name
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:49:21-62
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:50:21-62
 meta-data#android.support.FILE_PROVIDER_PATHS
-ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:31:13-33:54
+ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:32:13-34:54
 	android:resource
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:33:17-51
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:34:17-51
 	android:name
-		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:32:17-67
+		ADDED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml:33:17-67
 uses-sdk
 INJECTED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml reason: use-sdk injection requested
 INJECTED from /home/anas/Documents/Work/sakhu_android/app/src/main/AndroidManifest.xml

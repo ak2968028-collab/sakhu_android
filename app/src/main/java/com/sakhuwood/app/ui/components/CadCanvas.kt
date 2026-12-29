@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import com.sakhuwood.app.render.ShutterPainter
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -515,6 +517,17 @@ fun CadCanvas(
                 topLeft = tl,
                 size = Size(br.x - tl.x, br.y - tl.y),
             )
+        }
+
+        // 3b. Palla / khidki fitted in the openings (behind the timber members)
+        if (cad.fills.isNotEmpty()) {
+            drawIntoCanvas { canvas ->
+                ShutterPainter.front(
+                    canvas.nativeCanvas, cad.bars, cad.fills, cad.breadthIn, pxPerInch,
+                    toX = { worldToScreen(Point2D(it, 0.0)).x },
+                    toY = { worldToScreen(Point2D(0.0, it)).y },
+                )
+            }
         }
 
         // 4. Overall bounding-box auto-dimensions (Total Width & Total Height)
