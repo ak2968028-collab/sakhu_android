@@ -321,7 +321,7 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "Sakhu Wood v${BuildConfig.VERSION_NAME}",
+                text = "Sakhu Wood v${BuildConfig.VERSION_NAME} • Auto-update enabled",
                 fontSize = 11.sp,
                 color = AppColors.Muted,
                 fontWeight = FontWeight.Medium,
