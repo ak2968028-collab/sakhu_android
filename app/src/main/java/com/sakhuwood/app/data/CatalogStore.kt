@@ -35,7 +35,28 @@ object CatalogStore {
     const val EXPORT_VERSION = 1
 
     fun builtInDesigns(): List<CatalogDesign> {
-        val entries = listOf(
+        fun bar(id: String, x1: Double, y1: Double, x2: Double, y2: Double, label: String, curve: Double = 0.0) =
+            CadBar(id, Point2D(x1, y1), Point2D(x2, y2), label = label, curveHeightIn = curve)
+
+        fun uDoorBars(p: String, w: Double, h: Double) = listOf(
+            bar("$p-1", 0.0, 0.0, 0.0, h, "Left Jamb"),
+            bar("$p-2", 0.0, h, w, h, "Top Head"),
+            bar("$p-3", w, h, w, 0.0, "Right Jamb"),
+        )
+
+        fun boxBars(p: String, w: Double, h: Double) = listOf(
+            bar("$p-1", 0.0, 0.0, 0.0, h, "Left Side"),
+            bar("$p-2", 0.0, h, w, h, "Top Rail"),
+            bar("$p-3", w, h, w, 0.0, "Right Side"),
+            bar("$p-4", w, 0.0, 0.0, 0.0, "Bottom Sill"),
+        )
+
+        fun windowBars(p: String, w: Double, h: Double, mullions: List<Double>) =
+            boxBars(p, w, h) + mullions.mapIndexed { idx, x ->
+                bar("$p-m$idx", x, 0.0, x, h, "Mullion ${idx + 1}")
+            }
+
+        val tplEntries = listOf(
             FrameTemplateType.U_DOOR to "Doors",
             FrameTemplateType.DOOR_BOX to "Doors",
             FrameTemplateType.DOUBLE_DOOR to "Doors",
@@ -45,9 +66,38 @@ object CatalogStore {
             FrameTemplateType.WINDOW_1BAR to "Windows",
             FrameTemplateType.WINDOW_2BAR to "Windows",
             FrameTemplateType.VENT_CROSS to "Vents",
-        )
-        return entries.map { (tpl, category) ->
+        ).map { (tpl, category) ->
             val spec = CadEngine.templateSpec(tpl, "cat-${tpl.name.lowercase()}")
+            val defaultFills = when (tpl) {
+                FrameTemplateType.U_DOOR -> listOf(SectionFill(21.0, 42.0, ShutterDesign.PALLA_ARCH_PANEL, 1))
+                FrameTemplateType.DOOR_BOX -> listOf(SectionFill(21.0, 42.0, ShutterDesign.PALLA_6_PANEL, 1))
+                FrameTemplateType.DOUBLE_DOOR -> listOf(
+                    SectionFill(15.0, 42.0, ShutterDesign.PALLA_CNC_MANDALA, 1),
+                    SectionFill(45.0, 42.0, ShutterDesign.PALLA_CNC_MANDALA, 1),
+                )
+                FrameTemplateType.ARCH_DOOR -> listOf(SectionFill(21.0, 36.0, ShutterDesign.PALLA_ARCH_PANEL, 1))
+                FrameTemplateType.HALF_ROUND_DOOR -> listOf(SectionFill(21.0, 31.5, ShutterDesign.PALLA_4_PANEL, 1))
+                FrameTemplateType.ARCH_WINDOW -> listOf(
+                    SectionFill(12.0, 21.0, ShutterDesign.KHIDKI_ARCH_FANLIGHT, 1),
+                    SectionFill(36.0, 21.0, ShutterDesign.KHIDKI_ARCH_FANLIGHT, 1),
+                )
+                FrameTemplateType.WINDOW_1BAR -> listOf(
+                    SectionFill(12.0, 24.0, ShutterDesign.KHIDKI_GRID, 1),
+                    SectionFill(36.0, 24.0, ShutterDesign.KHIDKI_GRID, 1),
+                )
+                FrameTemplateType.WINDOW_2BAR -> listOf(
+                    SectionFill(10.0, 24.0, ShutterDesign.KHIDKI_CASEMENT_MESH, 1),
+                    SectionFill(30.0, 24.0, ShutterDesign.KHIDKI_GLASS, 1),
+                    SectionFill(50.0, 24.0, ShutterDesign.KHIDKI_CASEMENT_MESH, 1),
+                )
+                FrameTemplateType.VENT_CROSS -> listOf(
+                    SectionFill(6.0, 18.0, ShutterDesign.KHIDKI_JALI, 1),
+                    SectionFill(18.0, 18.0, ShutterDesign.KHIDKI_JALI, 1),
+                    SectionFill(6.0, 6.0, ShutterDesign.KHIDKI_JALI, 1),
+                    SectionFill(18.0, 6.0, ShutterDesign.KHIDKI_JALI, 1),
+                )
+                else -> emptyList()
+            }
             CatalogDesign(
                 id = "builtin-${tpl.name.lowercase()}",
                 name = spec.title,
@@ -56,8 +106,215 @@ object CatalogStore {
                 breadthIn = spec.breadthIn,
                 bars = spec.bars,
                 isBuiltIn = true,
+                fills = defaultFills,
             )
         }
+
+        // Researched Indian architectural standards (IS 4021 chaukhats, CNC/jaali pallas, casement/bay khidkis)
+        val archDesigns = listOf(
+            // Doors
+            CatalogDesign(
+                id = "builtin-door-main-std",
+                name = "Main Door (3'-2\" × 7'-1\")",
+                category = "Doors",
+                widthIn = 5.0, breadthIn = 3.0,
+                bars = uDoorBars("dms", 38.0, 85.0),
+                fills = listOf(SectionFill(19.0, 42.5, ShutterDesign.PALLA_CNC_MANDALA, 1)),
+                isBuiltIn = true,
+            ),
+            CatalogDesign(
+                id = "builtin-door-kothi-double",
+                name = "Kothi Double Door (5'-2\" × 7'-1\")",
+                category = "Doors",
+                widthIn = 6.0, breadthIn = 3.0,
+                bars = uDoorBars("dkd", 62.0, 85.0) + bar("dkd-m", 31.0, 0.0, 31.0, 85.0, "Center Mullion"),
+                fills = listOf(
+                    SectionFill(15.5, 42.5, ShutterDesign.PALLA_CNC_JAALI, 1),
+                    SectionFill(46.5, 42.5, ShutterDesign.PALLA_CNC_JAALI, 1),
+                ),
+                isBuiltIn = true,
+            ),
+            CatalogDesign(
+                id = "builtin-door-transom",
+                name = "Transom Top Door (3'-6\" × 8'-0\")",
+                category = "Doors",
+                widthIn = 5.0, breadthIn = 3.0,
+                bars = uDoorBars("dtr", 42.0, 96.0) + bar("dtr-t", 0.0, 80.0, 42.0, 80.0, "Transom Rail"),
+                fills = listOf(
+                    SectionFill(21.0, 40.0, ShutterDesign.PALLA_3_PANEL, 1),
+                    SectionFill(21.0, 88.0, ShutterDesign.KHIDKI_ARCH_FANLIGHT, 1),
+                ),
+                isBuiltIn = true,
+            ),
+            CatalogDesign(
+                id = "builtin-door-kitchen-glass",
+                name = "Kitchen Glass Door (2'-10\" × 7'-1\")",
+                category = "Doors",
+                widthIn = 4.0, breadthIn = 2.5,
+                bars = uDoorBars("dkg", 34.0, 85.0),
+                fills = listOf(SectionFill(17.0, 42.5, ShutterDesign.PALLA_HALF_GLASS, 1)),
+                isBuiltIn = true,
+            ),
+            CatalogDesign(
+                id = "builtin-door-bath-slim",
+                name = "Bathroom Door (2'-8\" × 7'-1\")",
+                category = "Doors",
+                widthIn = 3.0, breadthIn = 2.0,
+                bars = boxBars("dbs", 32.0, 85.0),
+                fills = listOf(SectionFill(16.0, 42.5, ShutterDesign.PALLA_PLAIN, 1)),
+                isBuiltIn = true,
+            ),
+            // Dedicated Palla Showcase (every architectural palla style)
+            CatalogDesign(
+                id = "builtin-palla-modern-slat",
+                name = "Palla: Indo-Modern Slat",
+                category = "Palla",
+                widthIn = 5.0, breadthIn = 3.0,
+                bars = uDoorBars("pms", 38.0, 84.0),
+                fills = listOf(SectionFill(19.0, 42.0, ShutterDesign.PALLA_SLAT_MODERN, 1)),
+                isBuiltIn = true,
+            ),
+            CatalogDesign(
+                id = "builtin-palla-cnc-jaali",
+                name = "Palla: Half CNC Jaali",
+                category = "Palla",
+                widthIn = 5.0, breadthIn = 3.0,
+                bars = uDoorBars("pcj", 38.0, 84.0),
+                fills = listOf(SectionFill(19.0, 42.0, ShutterDesign.PALLA_CNC_JAALI, 1)),
+                isBuiltIn = true,
+            ),
+            CatalogDesign(
+                id = "builtin-palla-mandala",
+                name = "Palla: CNC Mandala Carved",
+                category = "Palla",
+                widthIn = 5.0, breadthIn = 3.0,
+                bars = uDoorBars("pmn", 38.0, 84.0),
+                fills = listOf(SectionFill(19.0, 42.0, ShutterDesign.PALLA_CNC_MANDALA, 1)),
+                isBuiltIn = true,
+            ),
+            CatalogDesign(
+                id = "builtin-palla-arch-panel",
+                name = "Palla: Arch-Top Raised",
+                category = "Palla",
+                widthIn = 5.0, breadthIn = 3.0,
+                bars = uDoorBars("pap", 38.0, 84.0),
+                fills = listOf(SectionFill(19.0, 42.0, ShutterDesign.PALLA_ARCH_PANEL, 1)),
+                isBuiltIn = true,
+            ),
+            CatalogDesign(
+                id = "builtin-palla-louvre",
+                name = "Palla: Full Louvred",
+                category = "Palla",
+                widthIn = 4.0, breadthIn = 2.5,
+                bars = uDoorBars("plv", 36.0, 84.0),
+                fills = listOf(SectionFill(18.0, 42.0, ShutterDesign.PALLA_LOUVRE, 1)),
+                isBuiltIn = true,
+            ),
+            CatalogDesign(
+                id = "builtin-palla-2panel",
+                name = "Palla: 2-Panel Classic",
+                category = "Palla",
+                widthIn = 4.0, breadthIn = 2.5,
+                bars = uDoorBars("p2p", 36.0, 84.0),
+                fills = listOf(SectionFill(18.0, 42.0, ShutterDesign.PALLA_2_PANEL, 1)),
+                isBuiltIn = true,
+            ),
+            // Dedicated Windows / Khidki
+            CatalogDesign(
+                id = "builtin-khidki-3bay",
+                name = "Bay Living Window (6'-0\" × 4'-6\")",
+                category = "Windows",
+                widthIn = 4.0, breadthIn = 3.0,
+                bars = windowBars("k3b", 72.0, 54.0, listOf(24.0, 48.0)),
+                fills = listOf(
+                    SectionFill(12.0, 27.0, ShutterDesign.KHIDKI_GLASS, 1),
+                    SectionFill(36.0, 27.0, ShutterDesign.KHIDKI_CASEMENT_MESH, 1),
+                    SectionFill(60.0, 27.0, ShutterDesign.KHIDKI_GLASS, 1),
+                ),
+                isBuiltIn = true,
+            ),
+            CatalogDesign(
+                id = "builtin-khidki-french",
+                name = "French Patio Window (5'-0\" × 6'-6\")",
+                category = "Windows",
+                widthIn = 5.0, breadthIn = 3.0,
+                bars = windowBars("kfr", 60.0, 78.0, listOf(30.0)),
+                fills = listOf(
+                    SectionFill(15.0, 39.0, ShutterDesign.KHIDKI_GRID, 1),
+                    SectionFill(45.0, 39.0, ShutterDesign.KHIDKI_GRID, 1),
+                ),
+                isBuiltIn = true,
+            ),
+            CatalogDesign(
+                id = "builtin-khidki-kitchen",
+                name = "Kitchen Khidki (3'-0\" × 3'-0\")",
+                category = "Khidki",
+                widthIn = 4.0, breadthIn = 2.5,
+                bars = windowBars("kkc", 36.0, 36.0, listOf(18.0)),
+                fills = listOf(
+                    SectionFill(9.0, 18.0, ShutterDesign.KHIDKI_LOUVRE, 1),
+                    SectionFill(27.0, 18.0, ShutterDesign.KHIDKI_JALI, 1),
+                ),
+                isBuiltIn = true,
+            ),
+            CatalogDesign(
+                id = "builtin-khidki-fluted",
+                name = "Khidki: Fluted Privacy",
+                category = "Khidki",
+                widthIn = 3.0, breadthIn = 2.0,
+                bars = boxBars("kfl", 30.0, 30.0),
+                fills = listOf(SectionFill(15.0, 15.0, ShutterDesign.KHIDKI_FLUTED_GLASS, 1)),
+                isBuiltIn = true,
+            ),
+            CatalogDesign(
+                id = "builtin-khidki-grill",
+                name = "Khidki: Diamond Security Grill",
+                category = "Khidki",
+                widthIn = 4.0, breadthIn = 3.0,
+                bars = windowBars("kgr", 48.0, 48.0, listOf(24.0)),
+                fills = listOf(
+                    SectionFill(12.0, 24.0, ShutterDesign.KHIDKI_GRILL_ORNAMENT, 1),
+                    SectionFill(36.0, 24.0, ShutterDesign.KHIDKI_GRILL_ORNAMENT, 1),
+                ),
+                isBuiltIn = true,
+            ),
+            CatalogDesign(
+                id = "builtin-khidki-sariya",
+                name = "Khidki: Sariya Bars",
+                category = "Khidki",
+                widthIn = 4.0, breadthIn = 3.0,
+                bars = windowBars("ksb", 48.0, 48.0, listOf(24.0)),
+                fills = listOf(
+                    SectionFill(12.0, 24.0, ShutterDesign.KHIDKI_BARS, 1),
+                    SectionFill(36.0, 24.0, ShutterDesign.KHIDKI_BARS, 1),
+                ),
+                isBuiltIn = true,
+            ),
+            // Vents
+            CatalogDesign(
+                id = "builtin-vent-exhaust",
+                name = "Exhaust Duct Vent (2'-0\" × 1'-6\")",
+                category = "Vents",
+                widthIn = 3.0, breadthIn = 2.0,
+                bars = boxBars("vex", 24.0, 18.0),
+                fills = listOf(SectionFill(12.0, 9.0, ShutterDesign.KHIDKI_LOUVRE, 1)),
+                isBuiltIn = true,
+            ),
+            CatalogDesign(
+                id = "builtin-vent-stairwell",
+                name = "Stairwell Tall Vent (2'-0\" × 4'-0\")",
+                category = "Vents",
+                widthIn = 4.0, breadthIn = 2.5,
+                bars = boxBars("vst", 24.0, 48.0) + bar("vst-r", 0.0, 24.0, 24.0, 24.0, "Mid Rail"),
+                fills = listOf(
+                    SectionFill(12.0, 36.0, ShutterDesign.KHIDKI_FLUTED_GLASS, 1),
+                    SectionFill(12.0, 12.0, ShutterDesign.KHIDKI_FLUTED_GLASS, 1),
+                ),
+                isBuiltIn = true,
+            ),
+        )
+
+        return tplEntries + archDesigns
     }
 
     /** Serializes designs into a portable versioned JSON string (works across devices). */

@@ -357,7 +357,7 @@ data class QuotationTotals(
     }
 }
 
-enum class AppScreen { HOME, DRAW, QUOTE, CATALOGUE, MAP }
+enum class AppScreen { HOME, DRAW, QUOTE, CATALOGUE, MAP, SETTINGS }
 
 fun fmtDim(v: Double): String {
     val r = (v * 100.0).roundToInt() / 100.0

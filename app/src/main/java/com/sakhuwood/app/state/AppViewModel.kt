@@ -8,7 +8,9 @@ import com.sakhuwood.app.cad.CadEngine
 import com.sakhuwood.app.cad.TimberCalculation
 import com.sakhuwood.app.cad.calculateTimberPrice
 import com.sakhuwood.app.cad.round2
+import com.sakhuwood.app.data.AppSettings
 import com.sakhuwood.app.data.CatalogStore
+import com.sakhuwood.app.data.SettingsStore
 import com.sakhuwood.app.data.ShopInfo
 import com.sakhuwood.app.model.AppScreen
 import com.sakhuwood.app.model.CadBar
@@ -84,6 +86,7 @@ data class AppUiState(
     val toastMessage: String? = null,
     val pallaRate: Double = 0.0,
     val khidkiRate: Double = 0.0,
+    val settings: AppSettings = AppSettings(),
 ) {
     /** Shutter price for one frame of the current drawing. */
     val frameShutterCost: Double
@@ -141,20 +144,73 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun nextId(prefix: String = "b"): String = "$prefix-${System.nanoTime()}-${seq++}"
 
     private val initialBars = CadEngine.templateSpec(FrameTemplateType.U_DOOR, "init").bars
+    private val loadedSettings = SettingsStore.load(application.applicationContext)
     private val _state = MutableStateFlow(
         AppUiState(
+            ratePerCft = loadedSettings.ratePerCft,
+            pallaRate = loadedSettings.pallaRate,
+            khidkiRate = loadedSettings.khidkiRate,
+            meta = QuotationMeta(date = todayString(), gstPct = loadedSettings.defaultGstPct),
+            settings = loadedSettings,
             cad = CadWorkspaceState(
                 bars = initialBars,
                 connectivity = CadEngine.analyzeConnectivity(initialBars),
                 currentTemplate = FrameTemplateType.U_DOOR,
-                widthIn = 5.0,
-                breadthIn = 3.0,
+                widthIn = loadedSettings.defaultWidthIn,
+                breadthIn = loadedSettings.defaultBreadthIn,
+                gridStepIn = loadedSettings.defaultGridStepIn,
+                orthoLock = loadedSettings.defaultOrthoLock,
+                osnapEnabled = loadedSettings.defaultOsnapEnabled,
+                showRealThickness = loadedSettings.defaultRealThickness,
                 fitTrigger = 1,
             ),
             customDesigns = CatalogStore.loadCustomDesigns(application.applicationContext),
         )
     )
     val state: StateFlow<AppUiState> = _state.asStateFlow()
+
+    fun saveSettings(newSettings: AppSettings) {
+        SettingsStore.save(getApplication(), newSettings)
+        _state.update { s ->
+            s.copy(
+                settings = newSettings,
+                ratePerCft = newSettings.ratePerCft,
+                pallaRate = newSettings.pallaRate,
+                khidkiRate = newSettings.khidkiRate,
+                meta = s.meta.copy(gstPct = newSettings.defaultGstPct),
+                cad = s.cad.copy(
+                    gridStepIn = newSettings.defaultGridStepIn,
+                    orthoLock = newSettings.defaultOrthoLock,
+                    osnapEnabled = newSettings.defaultOsnapEnabled,
+                    showRealThickness = newSettings.defaultRealThickness,
+                ),
+                toastMessage = "Settings saved",
+            )
+        }
+    }
+
+    fun resetSettings() {
+        SettingsStore.reset(getApplication())
+        val defaults = AppSettings()
+        _state.update { s ->
+            s.copy(
+                settings = defaults,
+                ratePerCft = defaults.ratePerCft,
+                pallaRate = defaults.pallaRate,
+                khidkiRate = defaults.khidkiRate,
+                meta = s.meta.copy(gstPct = defaults.defaultGstPct),
+                cad = s.cad.copy(
+                    widthIn = defaults.defaultWidthIn,
+                    breadthIn = defaults.defaultBreadthIn,
+                    gridStepIn = defaults.defaultGridStepIn,
+                    orthoLock = defaults.defaultOrthoLock,
+                    osnapEnabled = defaults.defaultOsnapEnabled,
+                    showRealThickness = defaults.defaultRealThickness,
+                ),
+                toastMessage = "Settings reset to defaults",
+            )
+        }
+    }
 
     // ---------------- Navigation ----------------
 

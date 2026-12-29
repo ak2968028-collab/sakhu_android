@@ -281,7 +281,7 @@ fun HomeScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = ShopInfo.NAME,
+                        text = state.settings.shopName,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = AppColors.WoodDark,
@@ -289,7 +289,7 @@ fun HomeScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = ShopInfo.ADDRESS,
+                        text = state.settings.shopAddress,
                         fontSize = 10.2.sp,
                         color = AppColors.Muted,
                         maxLines = 1,
@@ -302,7 +302,7 @@ fun HomeScreen(
                     shape = RoundedCornerShape(8.dp),
                 ) {
                     Text(
-                        text = "GST: ${ShopInfo.GSTIN.takeLast(6)}",
+                        text = "GST: ${state.settings.shopGstin.takeLast(6)}",
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = AppColors.WoodDark,
@@ -320,12 +320,12 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = "Sakhu Wood v${BuildConfig.VERSION_NAME} • Auto-update enabled",
-                fontSize = 11.sp,
-                color = AppColors.Muted,
-                fontWeight = FontWeight.Medium,
-            )
+                    Text(
+                        text = "Sakhu Wood v${BuildConfig.VERSION_NAME}",
+                        fontSize = 11.sp,
+                        color = AppColors.Muted,
+                        fontWeight = FontWeight.Medium,
+                    )
             Surface(
                 color = if (hasUpdate) AppColors.Accent else AppColors.Warm,
                 shape = RoundedCornerShape(99.dp),

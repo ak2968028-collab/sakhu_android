@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.sakhuwood.app.CadEngineTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-29T05:33:55.776Z" hostname="anas" time="0.027">
+<testsuite name="com.sakhuwood.app.CadEngineTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-29T10:34:53.626Z" hostname="anas" time="0.025">
   <properties/>
-  <testcase name="windowWithCenterBarDetectsTJunctionsAndClosedRegions" classname="com.sakhuwood.app.CadEngineTest" time="0.016"/>
-  <testcase name="resizeHorizontalBarStretchesConnectedJambAndStaysLinked" classname="com.sakhuwood.app.CadEngineTest" time="0.0"/>
+  <testcase name="windowWithCenterBarDetectsTJunctionsAndClosedRegions" classname="com.sakhuwood.app.CadEngineTest" time="0.014"/>
+  <testcase name="resizeHorizontalBarStretchesConnectedJambAndStaysLinked" classname="com.sakhuwood.app.CadEngineTest" time="0.001"/>
   <testcase name="uDoorTemplateHasCorrectRealScaleAndConnectivity" classname="com.sakhuwood.app.CadEngineTest" time="0.0"/>
-  <testcase name="curveClampsToCleanHemisphereEvenIfRiseExceedsHalfWidth" classname="com.sakhuwood.app.CadEngineTest" time="0.0"/>
-  <testcase name="builtInCatalogueIncludesCurvesWithoutPhotos" classname="com.sakhuwood.app.CadEngineTest" time="0.001"/>
-  <testcase name="timberCalculationAndFormattingAreExact" classname="com.sakhuwood.app.CadEngineTest" time="0.006"/>
+  <testcase name="curveClampsToCleanHemisphereEvenIfRiseExceedsHalfWidth" classname="com.sakhuwood.app.CadEngineTest" time="0.001"/>
+  <testcase name="builtInCatalogueIncludesCurvesWithoutPhotos" classname="com.sakhuwood.app.CadEngineTest" time="0.002"/>
+  <testcase name="timberCalculationAndFormattingAreExact" classname="com.sakhuwood.app.CadEngineTest" time="0.005"/>
   <testcase name="curveGripDragConvertsStraightBarToArch" classname="com.sakhuwood.app.CadEngineTest" time="0.0"/>
-  <testcase name="curvedSemicircleBarComputesExactArcLengthAndApex" classname="com.sakhuwood.app.CadEngineTest" time="0.001"/>
-  <testcase name="osnapFindsEndpointAndMidpoint" classname="com.sakhuwood.app.CadEngineTest" time="0.0"/>
-  <testcase name="catalogMergeAddsNewUpdatesMatchingIdAndSkipsDuplicates" classname="com.sakhuwood.app.CadEngineTest" time="0.001"/>
+  <testcase name="curvedSemicircleBarComputesExactArcLengthAndApex" classname="com.sakhuwood.app.CadEngineTest" time="0.0"/>
+  <testcase name="osnapFindsEndpointAndMidpoint" classname="com.sakhuwood.app.CadEngineTest" time="0.001"/>
+  <testcase name="catalogMergeAddsNewUpdatesMatchingIdAndSkipsDuplicates" classname="com.sakhuwood.app.CadEngineTest" time="0.0"/>
   <testcase name="offsetBarAndSpacingGuidesMeasureExactTwoAndHalfFeetBelowHorizontalLine" classname="com.sakhuwood.app.CadEngineTest" time="0.001"/>
   <testcase name="moveEndpointKeepsConnectedCornerLocked" classname="com.sakhuwood.app.CadEngineTest" time="0.0"/>
   <system-out><![CDATA[]]></system-out>

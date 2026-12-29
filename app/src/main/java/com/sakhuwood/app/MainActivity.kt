@@ -28,7 +28,9 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ViewQuilt
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
@@ -74,6 +76,7 @@ import com.sakhuwood.app.ui.screens.HomeScreen
 import com.sakhuwood.app.ui.screens.MapScreen
 import com.sakhuwood.app.ui.screens.PallaSheet
 import com.sakhuwood.app.ui.screens.QuotationScreen
+import com.sakhuwood.app.ui.screens.SettingsScreen
 import com.sakhuwood.app.ui.screens.SingleWoodCalcSheet
 import com.sakhuwood.app.ui.components.woodGrain
 import com.sakhuwood.app.ui.theme.AppColors
@@ -196,7 +199,7 @@ private fun SakhuApp(vm: AppViewModel) {
                             Spacer(Modifier.width(9.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = ShopInfo.NAME,
+                                    text = state.settings.shopName,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Black,
                                     color = Color.White,
@@ -222,6 +225,25 @@ private fun SakhuApp(vm: AppViewModel) {
                                     color = AppColors.Peach,
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                 )
+                            }
+                            IconButton(
+                                onClick = { vm.navigate(AppScreen.SETTINGS) },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                BadgedBox(
+                                    badge = {
+                                        if (updateState is UpdateState.Available) {
+                                            Badge(containerColor = AppColors.Accent)
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Settings,
+                                        contentDescription = "Settings",
+                                        tint = if (state.screen == AppScreen.SETTINGS) AppColors.Gold else Color.White,
+                                        modifier = Modifier.size(21.dp),
+                                    )
+                                }
                             }
                         }
                         HorizontalDivider(color = AppColors.Gold.copy(alpha = 0.6f), thickness = 1.dp)
@@ -350,6 +372,21 @@ private fun SakhuApp(vm: AppViewModel) {
                 AppScreen.CATALOGUE -> CatalogueScreen(state = state, vm = vm)
 
                 AppScreen.MAP -> MapScreen(onToast = vm::showToast)
+
+                AppScreen.SETTINGS -> SettingsScreen(
+                    state = state,
+                    onSave = vm::saveSettings,
+                    onReset = vm::resetSettings,
+                    onCheckUpdates = {
+                        if (updateState is UpdateState.Available) {
+                            showUpdateDialog = true
+                        } else {
+                            checkUpdates(manual = true)
+                        }
+                    },
+                    hasUpdate = updateState is UpdateState.Available,
+                    onNavigate = vm::navigate,
+                )
             }
         }
     }

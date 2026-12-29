@@ -138,9 +138,9 @@ fun QuotationScreen(
         }
         scope.launch {
             val file = withContext(Dispatchers.IO) {
-                QuotationPdfGenerator.generatePdfFile(context, items, state.meta)
+                QuotationPdfGenerator.generatePdfFile(context, items, state.meta, state.settings)
             }
-            val caption = QuotationPdfGenerator.buildPlainTextSummary(items, state.meta)
+            val caption = QuotationPdfGenerator.buildPlainTextSummary(items, state.meta, state.settings)
             action(file, caption)
         }
     }
@@ -302,7 +302,7 @@ fun QuotationScreen(
                     fontSize = 11.5f,
                     modifier = Modifier.weight(1f),
                     onClick = {
-                        val txt = QuotationPdfGenerator.buildPlainTextSummary(items, state.meta)
+                        val txt = QuotationPdfGenerator.buildPlainTextSummary(items, state.meta, state.settings)
                         ShareUtils.shareTextOnWhatsApp(context, txt, state.meta.customerPhone)
                     },
                 )
@@ -315,7 +315,7 @@ fun QuotationScreen(
                             ShareUtils.copyToClipboard(
                                 context,
                                 "Quotation",
-                                QuotationPdfGenerator.buildPlainTextSummary(items, state.meta),
+                                QuotationPdfGenerator.buildPlainTextSummary(items, state.meta, state.settings),
                             )
                             vm.showToast("Quotation text copied")
                         }
@@ -579,12 +579,12 @@ fun QuotationScreen(
         PdfPreviewDialog(
             pdfFile = pdfFile,
             onWhatsApp = {
-                val caption = QuotationPdfGenerator.buildPlainTextSummary(items, state.meta)
+                val caption = QuotationPdfGenerator.buildPlainTextSummary(items, state.meta, state.settings)
                 vm.showToast(ShareUtils.sharePdfOnWhatsApp(context, pdfFile, caption, state.meta.customerPhone))
             },
             onPrint = { ShareUtils.printPdf(context, pdfFile) },
             onShare = {
-                val caption = QuotationPdfGenerator.buildPlainTextSummary(items, state.meta)
+                val caption = QuotationPdfGenerator.buildPlainTextSummary(items, state.meta, state.settings)
                 ShareUtils.sharePdfGeneric(context, pdfFile, caption)
             },
             onDismiss = { previewPdfFile = null },

@@ -23,8 +23,10 @@ object ShutterPainter {
     private const val PANEL = 0xFFC08550.toInt()
     private const val EDGE = 0xFF4A2A14.toInt()
     private const val GLASS = 0xFFCBE3EF.toInt()
+    private const val FLUTED = 0xFFD9ECF2.toInt()
     private const val SHINE = 0xCCFFFFFF.toInt()
     private const val DARK = 0xFF2B1B10.toInt()
+    private const val GOLD = 0xFFD4A054.toInt()
     private const val METAL = 0xFF5F6670.toInt()
 
     private fun fill(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
@@ -93,6 +95,81 @@ object ShutterPainter {
                 panel(RectF(inner.left, mid + rail / 2, inner.right, inner.bottom))
             }
             ShutterDesign.PALLA_LOUVRE, ShutterDesign.KHIDKI_LOUVRE -> louvres(inner)
+            ShutterDesign.PALLA_ARCH_PANEL -> {
+                val topH = inner.height() * 0.62f
+                val topArea = RectF(inner.left, inner.top, inner.right, inner.top + topH - rail * 0.4f)
+                val botArea = RectF(inner.left, topArea.bottom + rail * 0.8f, inner.right, inner.bottom)
+                // Raised arch-top panel inspired by classic Sagwan main doors.
+                box(c, topArea, PANEL, unit)
+                val archPath = Path().apply {
+                    val pad = min(rail * 0.55f, topArea.width() * 0.12f)
+                    val al = topArea.left + pad
+                    val ar = topArea.right - pad
+                    val ab = topArea.bottom - pad
+                    val rArc = (ar - al) / 2f
+                    val spring = (topArea.top + pad + rArc).coerceAtMost(ab)
+                    moveTo(al, ab)
+                    lineTo(al, spring)
+                    arcTo(RectF(al, topArea.top + pad, ar, topArea.top + pad + rArc * 2f), 180f, 180f, false)
+                    lineTo(ar, ab)
+                    close()
+                }
+                c.drawPath(archPath, fill(WOOD))
+                c.drawPath(archPath, line(GOLD, max(0.8f, unit * 0.35f)))
+                panel(botArea)
+            }
+            ShutterDesign.PALLA_CNC_MANDALA -> {
+                panel(inner)
+                val cx = inner.centerX()
+                val cy = inner.centerY()
+                val outerR = min(inner.width(), inner.height()) * 0.36f
+                c.drawCircle(cx, cy, outerR, fill(DARK))
+                c.drawCircle(cx, cy, outerR * 0.92f, line(GOLD, max(0.8f, unit * 0.38f)))
+                c.drawCircle(cx, cy, outerR * 0.56f, line(GOLD, max(0.6f, unit * 0.25f)))
+                c.drawCircle(cx, cy, outerR * 0.2f, fill(GOLD))
+                val spoke = line(GOLD, max(0.6f, unit * 0.28f))
+                for (i in 0 until 8) {
+                    val ang = Math.toRadians(i * 45.0)
+                    c.drawLine(
+                        cx + (cos(ang) * outerR * 0.24f).toFloat(),
+                        cy + (sin(ang) * outerR * 0.24f).toFloat(),
+                        cx + (cos(ang) * outerR * 0.88f).toFloat(),
+                        cy + (sin(ang) * outerR * 0.88f).toFloat(),
+                        spoke,
+                    )
+                }
+            }
+            ShutterDesign.PALLA_CNC_JAALI -> {
+                val mid = inner.top + inner.height() * 0.54f
+                val top = RectF(inner.left, inner.top, inner.right, mid - rail * 0.4f)
+                val bot = RectF(inner.left, mid + rail * 0.4f, inner.right, inner.bottom)
+                box(c, top, DARK, unit)
+                val step = max(5f, 4.2f * unit)
+                val wire = line(GOLD, max(0.9f, unit * 0.45f))
+                c.save()
+                c.clipRect(top)
+                var d = -top.height()
+                while (d < top.width()) {
+                    c.drawLine(top.left + d, top.top, top.left + d + top.height(), top.bottom, wire)
+                    c.drawLine(top.left + d, top.bottom, top.left + d + top.height(), top.top, wire)
+                    d += step
+                }
+                c.restore()
+                panel(bot)
+            }
+            ShutterDesign.PALLA_SLAT_MODERN -> {
+                box(c, inner, PANEL, unit)
+                val slatLine = line(DARK, max(0.7f, unit * 0.25f))
+                val slatCount = 5
+                for (i in 1 until slatCount) {
+                    val sx = inner.left + inner.width() * i / slatCount
+                    c.drawLine(sx, inner.top, sx, inner.bottom, slatLine)
+                }
+                // Horizontal brushed-brass inlay strips for Indo-Modern look.
+                val inlay = line(GOLD, max(1f, unit * 0.45f))
+                c.drawLine(inner.left, inner.top + inner.height() * 0.28f, inner.right, inner.top + inner.height() * 0.28f, inlay)
+                c.drawLine(inner.left, inner.top + inner.height() * 0.72f, inner.right, inner.top + inner.height() * 0.72f, inlay)
+            }
             ShutterDesign.KHIDKI_GLASS -> glass(inner)
             ShutterDesign.KHIDKI_GRID -> cells(inner, 2, 3, ::glass)
             ShutterDesign.KHIDKI_JALI -> {
@@ -116,6 +193,66 @@ object ShutterPainter {
                     val x = inner.left + inner.width() * i / n
                     c.drawLine(x, inner.top, x, inner.bottom, line(METAL, max(1f, unit * 0.6f)))
                 }
+            }
+            ShutterDesign.KHIDKI_CASEMENT_MESH -> {
+                val mid = inner.centerY()
+                val top = RectF(inner.left, inner.top, inner.right, mid - rail * 0.35f)
+                val bot = RectF(inner.left, mid + rail * 0.35f, inner.right, inner.bottom)
+                glass(top)
+                box(c, bot, DARK, unit)
+                val step = max(3.5f, 3f * unit)
+                val mesh = line(PANEL, max(0.7f, unit * 0.35f))
+                c.save()
+                c.clipRect(bot)
+                var d = -bot.height()
+                while (d < bot.width()) {
+                    c.drawLine(bot.left + d, bot.top, bot.left + d + bot.height(), bot.bottom, mesh)
+                    c.drawLine(bot.left + d, bot.bottom, bot.left + d + bot.height(), bot.top, mesh)
+                    d += step
+                }
+                c.restore()
+            }
+            ShutterDesign.KHIDKI_ARCH_FANLIGHT -> {
+                glass(inner)
+                val cx = inner.centerX()
+                val cy = inner.bottom
+                val rad = min(inner.width() * 0.48f, inner.height() * 0.9f)
+                val bar = line(WOOD, max(0.9f, unit * 0.45f))
+                c.drawCircle(cx, cy, rad * 0.42f, bar)
+                c.save()
+                c.clipRect(inner)
+                for (deg in listOf(30.0, 60.0, 90.0, 120.0, 150.0)) {
+                    val a = Math.toRadians(deg)
+                    c.drawLine(cx, cy, cx + (cos(a) * inner.width()).toFloat(), cy - (sin(a) * inner.height() * 1.2f).toFloat(), bar)
+                }
+                c.restore()
+            }
+            ShutterDesign.KHIDKI_FLUTED_GLASS -> {
+                box(c, inner, FLUTED, unit)
+                val rib = line(SHINE, max(0.8f, unit * 0.35f))
+                val darkRib = line(0x44608090, max(0.5f, unit * 0.18f))
+                val step = max(3f, 2.2f * unit)
+                var x = inner.left + step * 0.5f
+                while (x < inner.right) {
+                    c.drawLine(x, inner.top, x, inner.bottom, rib)
+                    c.drawLine(x + step * 0.35f, inner.top, x + step * 0.35f, inner.bottom, darkRib)
+                    x += step
+                }
+            }
+            ShutterDesign.KHIDKI_GRILL_ORNAMENT -> {
+                glass(inner)
+                val iron = line(METAL, max(0.9f, unit * 0.45f))
+                val step = max(6f, 5.5f * unit)
+                c.save()
+                c.clipRect(inner)
+                var d = -inner.height()
+                while (d < inner.width()) {
+                    c.drawLine(inner.left + d, inner.top, inner.left + d + inner.height(), inner.bottom, iron)
+                    c.drawLine(inner.left + d, inner.bottom, inner.left + d + inner.height(), inner.top, iron)
+                    d += step
+                }
+                c.restore()
+                c.drawCircle(inner.centerX(), inner.centerY(), min(inner.width(), inner.height()) * 0.16f, iron)
             }
         }
         // Handle on the side away from the hinge.

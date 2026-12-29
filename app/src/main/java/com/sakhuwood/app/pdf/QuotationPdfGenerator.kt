@@ -17,6 +17,7 @@ import com.sakhuwood.app.cad.formatCft
 import com.sakhuwood.app.cad.formatInr
 import com.sakhuwood.app.cad.fittedSections
 import com.sakhuwood.app.render.ShutterPainter
+import com.sakhuwood.app.data.AppSettings
 import com.sakhuwood.app.data.BankDetails
 import com.sakhuwood.app.data.ShopInfo
 import com.sakhuwood.app.model.PallaSpec
@@ -57,12 +58,17 @@ object QuotationPdfGenerator {
     private const val ACCENT = 0xFF8A3B12.toInt()
     private const val DIM = 0xFF1D4E89.toInt()
 
-    fun buildPlainTextSummary(items: List<QuotationItem>, meta: QuotationMeta): String {
+    fun buildPlainTextSummary(
+        items: List<QuotationItem>,
+        meta: QuotationMeta,
+        settings: AppSettings = AppSettings(),
+    ): String {
         val t = QuotationTotals.of(items, meta)
         val lines = buildList {
-            add("*${ShopInfo.NAME}*")
-            add("GSTIN: ${ShopInfo.GSTIN}")
-            add(ShopInfo.ADDRESS)
+            add("*${settings.shopName}*")
+            if (settings.shopGstin.isNotBlank()) add("GSTIN: ${settings.shopGstin}")
+            if (settings.shopPhone.isNotBlank()) add("Phone: ${settings.shopPhone}")
+            add(settings.shopAddress)
             if (meta.quotationNo.isNotBlank()) add("Quotation No.: ${meta.quotationNo}")
             if (meta.date.isNotBlank()) add("Date: ${meta.date}")
             if (meta.customerName.isNotBlank()) add("Customer: ${meta.customerName}")
@@ -98,7 +104,12 @@ object QuotationPdfGenerator {
         return lines.joinToString("\n")
     }
 
-    fun generatePdfFile(context: Context, items: List<QuotationItem>, meta: QuotationMeta): File {
+    fun generatePdfFile(
+        context: Context,
+        items: List<QuotationItem>,
+        meta: QuotationMeta,
+        settings: AppSettings = AppSettings(),
+    ): File {
         val outDir = File(context.cacheDir, "quotations").apply { mkdirs() }
         val cleanNo = meta.quotationNo.trim().replace(Regex("[^A-Za-z0-9_-]+"), "_")
         val fileName = if (cleanNo.isEmpty()) "Sakhu_Quotation.pdf" else "Sakhu_Quotation_$cleanNo.pdf"
@@ -108,7 +119,7 @@ object QuotationPdfGenerator {
         try {
             var page: PdfDocument.Page? = null
             var pageNo = 0
-            render(items, meta) {
+            render(items, meta, settings) {
                 page?.let(doc::finishPage)
                 pageNo += 1
                 doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNo).create())
@@ -123,12 +134,17 @@ object QuotationPdfGenerator {
     }
 
     /** Draws every sheet; [newPage] supplies a fresh A4 canvas each time it is called. */
-    fun render(items: List<QuotationItem>, meta: QuotationMeta, newPage: () -> Canvas) {
+    fun render(
+        items: List<QuotationItem>,
+        meta: QuotationMeta,
+        settings: AppSettings = AppSettings(),
+        newPage: () -> Canvas,
+    ) {
         // First pass only counts sheets so the footer can print "SHEET n OF N".
         val scratch = Canvas()
         var total = 0
-        Sheets(items, meta, 0) { total += 1; scratch }.draw()
-        Sheets(items, meta, total, newPage).draw()
+        Sheets(items, meta, settings, 0) { total += 1; scratch }.draw()
+        Sheets(items, meta, settings, total, newPage).draw()
     }
 
     // ---------------- Paint helpers ----------------
@@ -193,6 +209,7 @@ object QuotationPdfGenerator {
     private class Sheets(
         val items: List<QuotationItem>,
         val meta: QuotationMeta,
+        val settings: AppSettings,
         val sheetCount: Int,
         val newPage: () -> Canvas,
     ) {
@@ -235,19 +252,25 @@ object QuotationPdfGenerator {
             val nameW = 330f
             var ly = 50f
             val name = text(16f, INK, COND_BOLD, spacing = 0.02f)
-            wrap(ShopInfo.NAME, name, nameW, 2).forEach {
+            wrap(settings.shopName, name, nameW, 2).forEach {
                 c.drawText(it, LEFT, ly, name)
                 ly += 17f
             }
             ly -= 4f
-            c.drawText(ShopInfo.TAGLINE, LEFT, ly, text(8f, ACCENT, SANS_BOLD))
+            c.drawText(settings.shopTagline, LEFT, ly, text(8f, ACCENT, SANS_BOLD))
             val addr = text(7.6f, MUTED)
-            wrap(ShopInfo.ADDRESS, addr, nameW, 2).forEach {
+            wrap(settings.shopAddress, addr, nameW, 2).forEach {
                 ly += 11f
                 c.drawText(it, LEFT, ly, addr)
             }
-            ly += 11f
-            c.drawText("GSTIN  ${ShopInfo.GSTIN}", LEFT, ly, text(7.6f, INK, SANS_BOLD))
+            if (settings.shopGstin.isNotBlank() || settings.shopPhone.isNotBlank()) {
+                ly += 11f
+                val line = listOfNotNull(
+                    settings.shopGstin.takeIf { it.isNotBlank() }?.let { "GSTIN  $it" },
+                    settings.shopPhone.takeIf { it.isNotBlank() }?.let { "Ph  $it" },
+                ).joinToString("     ")
+                c.drawText(line, LEFT, ly, text(7.6f, INK, SANS_BOLD))
+            }
 
             c.drawText("QUOTATION", RIGHT, 52f, text(20f, INK, SANS_BOLD, Paint.Align.RIGHT, 0.12f))
             val keyX = RIGHT - 150f
@@ -270,7 +293,7 @@ object QuotationPdfGenerator {
         }
 
         private fun continuationHeader() {
-            c.drawText(ShopInfo.NAME, LEFT, 40f, text(10f, INK, COND_BOLD))
+            c.drawText(settings.shopName, LEFT, 40f, text(10f, INK, COND_BOLD))
             val ref = listOf(meta.quotationNo.takeIf { it.isNotBlank() }?.let { "No. $it" }, meta.date.takeIf { it.isNotBlank() })
                 .filterNotNull().joinToString("   ")
             c.drawText("QUOTATION  $ref", RIGHT, 40f, text(8f, MUTED, COND_BOLD, Paint.Align.RIGHT, 0.06f))
@@ -846,7 +869,7 @@ object QuotationPdfGenerator {
             val sigLeft = RIGHT - 170f
             val mid = (sigLeft + RIGHT) / 2f
             val forLine = text(7.4f, INK, COND_BOLD, Paint.Align.CENTER)
-            c.drawText(wrap("For ${ShopInfo.NAME}", forLine, 170f, 1).first(), mid, y, forLine)
+            c.drawText(wrap("For ${settings.shopName}", forLine, 170f, 1).first(), mid, y, forLine)
             c.drawLine(sigLeft, y + 46f, RIGHT, y + 46f, stroke(0.7f))
             c.drawText("Authorised Signatory", mid, y + 57f, text(7.6f, MUTED, SANS, Paint.Align.CENTER))
             y += 70f

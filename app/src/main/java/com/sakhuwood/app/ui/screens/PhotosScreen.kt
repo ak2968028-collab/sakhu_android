@@ -58,6 +58,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,9 +72,11 @@ import com.sakhuwood.app.model.CadBar
 import com.sakhuwood.app.model.CatalogDesign
 import com.sakhuwood.app.model.FrameTemplateType
 import com.sakhuwood.app.model.QuotationItem
+import com.sakhuwood.app.model.SectionFill
 import com.sakhuwood.app.model.fmtDim
 import com.sakhuwood.app.model.formatFeetInches
 import com.sakhuwood.app.pdf.ShareUtils
+import com.sakhuwood.app.render.ShutterPainter
 import com.sakhuwood.app.state.AppUiState
 import com.sakhuwood.app.state.AppViewModel
 import com.sakhuwood.app.ui.components.PillButton
@@ -98,7 +102,7 @@ fun CatalogueScreen(
     vm: AppViewModel,
 ) {
     val context = LocalContext.current
-    val categories = listOf("All", "Custom", "Doors", "Curves", "Windows", "Vents")
+    val categories = listOf("All", "Doors", "Palla", "Windows", "Khidki", "Curves", "Vents", "Custom")
     var selectedCategory by remember { mutableStateOf("All") }
     var pageIndex by remember { mutableIntStateOf(0) }
     var selectedDesign by remember { mutableStateOf<CatalogDesign?>(null) }
@@ -571,6 +575,8 @@ private fun DesignCard(
             ) {
                 CadMiniPreview(
                     bars = design.bars,
+                    fills = design.fills,
+                    breadthIn = design.breadthIn,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(10.dp),
@@ -615,6 +621,8 @@ private fun DesignCard(
 fun CadMiniPreview(
     bars: List<CadBar>,
     modifier: Modifier = Modifier,
+    fills: List<SectionFill> = emptyList(),
+    breadthIn: Double = 3.0,
 ) {
     Canvas(modifier = modifier) {
         if (bars.isEmpty()) return@Canvas
@@ -627,13 +635,25 @@ fun CadMiniPreview(
         val cx = (minP.x + maxP.x) / 2.0
         val cy = (minP.y + maxP.y) / 2.0
         val wPx = (sc * 2.8f).coerceIn(3.5f, 9f)
+        fun toX(wx: Double) = size.width / 2f + ((wx - cx) * sc).toFloat()
+        fun toY(wy: Double) = size.height / 2f - ((wy - cy) * sc).toFloat()
+
+        if (fills.isNotEmpty()) {
+            drawIntoCanvas { canvas ->
+                ShutterPainter.front(
+                    canvas.nativeCanvas, bars, fills, breadthIn, sc,
+                    toX = ::toX,
+                    toY = ::toY,
+                )
+            }
+        }
 
         for (b in bars) {
             val sampled = b.samplePoints(if (b.isCurved) 20 else 2)
             val path = Path()
             sampled.forEachIndexed { i, pt ->
-                val sx = size.width / 2f + ((pt.x - cx) * sc).toFloat()
-                val sy = size.height / 2f - ((pt.y - cy) * sc).toFloat()
+                val sx = toX(pt.x)
+                val sy = toY(pt.y)
                 if (i == 0) path.moveTo(sx, sy) else path.lineTo(sx, sy)
             }
             drawPath(path, AppColors.WoodDark, style = Stroke(width = wPx + 1.4f, cap = StrokeCap.Square, join = StrokeJoin.Round))
@@ -642,8 +662,8 @@ fun CadMiniPreview(
             val sampled = b.samplePoints(if (b.isCurved) 20 else 2)
             val path = Path()
             sampled.forEachIndexed { i, pt ->
-                val sx = size.width / 2f + ((pt.x - cx) * sc).toFloat()
-                val sy = size.height / 2f - ((pt.y - cy) * sc).toFloat()
+                val sx = toX(pt.x)
+                val sy = toY(pt.y)
                 if (i == 0) path.moveTo(sx, sy) else path.lineTo(sx, sy)
             }
             drawPath(path, AppColors.WoodFill, style = Stroke(width = (wPx - 0.8f).coerceAtLeast(1.5f), cap = StrokeCap.Square, join = StrokeJoin.Round))
@@ -678,7 +698,7 @@ private fun DesignActionSheet(
                     border = BorderStroke(1.dp, AppColors.Border),
                     modifier = Modifier.size(72.dp),
                 ) {
-                    CadMiniPreview(bars = design.bars, modifier = Modifier.fillMaxSize().padding(8.dp))
+                    CadMiniPreview(bars = design.bars, fills = design.fills, breadthIn = design.breadthIn, modifier = Modifier.fillMaxSize().padding(8.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(design.name, fontSize = 17.sp, fontWeight = FontWeight.Black, color = AppColors.WoodDark)

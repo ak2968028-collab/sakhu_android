@@ -1,6 +1,6 @@
 package com.sakhuwood.app.model
 
-/** Palla = solid door shutter. Khidki = window shutter with glass, jali, bars or louvres. */
+/** Palla = solid/carved/CNC door shutter. Khidki = window shutter with glass, jali, bars or louvres. */
 enum class ShutterKind(val label: String) { PALLA("Palla"), KHIDKI("Khidki") }
 
 enum class ShutterDesign(val kind: ShutterKind, val label: String) {
@@ -11,11 +11,19 @@ enum class ShutterDesign(val kind: ShutterKind, val label: String) {
     PALLA_6_PANEL(ShutterKind.PALLA, "6 Panel"),
     PALLA_HALF_GLASS(ShutterKind.PALLA, "Half Glass"),
     PALLA_LOUVRE(ShutterKind.PALLA, "Louvre"),
+    PALLA_ARCH_PANEL(ShutterKind.PALLA, "Arch Panel"),
+    PALLA_CNC_MANDALA(ShutterKind.PALLA, "CNC Mandala"),
+    PALLA_CNC_JAALI(ShutterKind.PALLA, "CNC Jaali"),
+    PALLA_SLAT_MODERN(ShutterKind.PALLA, "Modern Slat"),
     KHIDKI_GLASS(ShutterKind.KHIDKI, "Glass"),
-    KHIDKI_GRID(ShutterKind.KHIDKI, "Glass Grid"),
-    KHIDKI_JALI(ShutterKind.KHIDKI, "Jali"),
+    KHIDKI_GRID(ShutterKind.KHIDKI, "6-Lite Grid"),
+    KHIDKI_JALI(ShutterKind.KHIDKI, "Wire Jali"),
     KHIDKI_BARS(ShutterKind.KHIDKI, "Sariya Bars"),
     KHIDKI_LOUVRE(ShutterKind.KHIDKI, "Louvre"),
+    KHIDKI_CASEMENT_MESH(ShutterKind.KHIDKI, "Glass+Mesh"),
+    KHIDKI_ARCH_FANLIGHT(ShutterKind.KHIDKI, "Fanlight"),
+    KHIDKI_FLUTED_GLASS(ShutterKind.KHIDKI, "Fluted Glass"),
+    KHIDKI_GRILL_ORNAMENT(ShutterKind.KHIDKI, "Grill Lattice"),
 }
 
 /**
