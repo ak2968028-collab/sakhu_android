@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.sakhuwood.app.QuotationMathTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-29T10:34:53.652Z" hostname="anas" time="0.003">
+<testsuite name="com.sakhuwood.app.QuotationMathTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-29T10:47:21.297Z" hostname="anas" time="0.003">
   <properties/>
   <testcase name="indianAmountWords" classname="com.sakhuwood.app.QuotationMathTest" time="0.001"/>
-  <testcase name="totalEqualsSubtotalWithoutExtras" classname="com.sakhuwood.app.QuotationMathTest" time="0.001"/>
+  <testcase name="totalEqualsSubtotalWithoutExtras" classname="com.sakhuwood.app.QuotationMathTest" time="0.0"/>
   <testcase name="discountChargesGstAndAdvance" classname="com.sakhuwood.app.QuotationMathTest" time="0.0"/>
   <testcase name="cuttingListGroupsEqualMembersAndMultipliesQty" classname="com.sakhuwood.app.QuotationMathTest" time="0.001"/>
   <system-out><![CDATA[]]></system-out>
