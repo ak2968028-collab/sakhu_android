@@ -3,14 +3,9 @@ package com.sakhuwood.app.update
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.provider.Settings
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -27,17 +22,6 @@ sealed interface UpdateState {
     data object Checking : UpdateState
     data object UpToDate : UpdateState
     data class Available(val info: UpdateInfo) : UpdateState
-    data class Downloading(
-        val info: UpdateInfo,
-        val progress: Int,
-        val downloadedBytes: Long,
-        val totalBytes: Long,
-    ) : UpdateState
-    data class ReadyToInstall(
-        val info: UpdateInfo,
-        val apkFile: File,
-        val needsInstallPermission: Boolean = false,
-    ) : UpdateState
     data class Error(
         val message: String,
         val info: UpdateInfo? = null,
@@ -45,8 +29,9 @@ sealed interface UpdateState {
 }
 
 /**
- * Checks GitHub Releases for a newer APK, downloads it to app cache, and hands it off to
- * Android's package installer via FileProvider for an in-place update (data is preserved).
+ * Checks GitHub Releases for a newer APK and opens the download link in the user's browser.
+ * Keeping APK download/install outside the app avoids needing REQUEST_INSTALL_PACKAGES, which
+ * triggers Google Play Protect warnings on sideloaded apps and blocks Play Store publishing.
  */
 object AppUpdater {
     const val GITHUB_REPO = "ak2968028-collab/sakhu_android"
@@ -54,7 +39,6 @@ object AppUpdater {
     const val RELEASES_PAGE_URL = "https://github.com/$GITHUB_REPO/releases"
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 20_000
-    private const val APK_FILE_NAME = "sakhu-update.apk"
 
     /** Pure comparison: prefers explicit versionCode when available, otherwise compares semver strings. */
     fun isNewerVersion(
@@ -205,94 +189,7 @@ object AppUpdater {
         }
     }
 
-    suspend fun downloadApk(
-        context: Context,
-        info: UpdateInfo,
-        onProgress: (percent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit,
-    ): File = withContext(Dispatchers.IO) {
-        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val target = File(dir, APK_FILE_NAME)
-        val temp = File(dir, "$APK_FILE_NAME.part")
-        if (target.exists()) target.delete()
-        if (temp.exists()) temp.delete()
-
-        val conn = openGet(info.apkUrl)
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                throw IllegalStateException("Download failed (HTTP $code)")
-            }
-            val total = conn.contentLengthLong
-            var done = 0L
-            var lastPct = -1
-            conn.inputStream.use { input ->
-                FileOutputStream(temp).use { output ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read < 0) break
-                        output.write(buf, 0, read)
-                        done += read
-                        val pct = if (total > 0) ((done * 100L) / total).toInt().coerceIn(0, 100) else 0
-                        if (pct != lastPct) {
-                            lastPct = pct
-                            withContext(Dispatchers.Main) {
-                                onProgress(pct, done, total)
-                            }
-                        }
-                    }
-                    output.flush()
-                }
-            }
-            if (!temp.renameTo(target)) {
-                temp.copyTo(target, overwrite = true)
-                temp.delete()
-            }
-            target
-        } finally {
-            conn.disconnect()
-        }
-    }
-
-    fun canInstallPackages(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.packageManager.canRequestPackageInstalls()
-        } else {
-            true
-        }
-    }
-
-    /**
-     * Launches Android's installer for [apkFile].
-     * Returns `true` if the installer was launched, or `false` if we redirected the user to grant
-     * "Install unknown apps" permission first.
-     */
-    fun launchInstall(context: Context, apkFile: File): Boolean {
-        if (!canInstallPackages(context)) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:${context.packageName}"),
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(intent)
-            }
-            return false
-        }
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile,
-        )
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-        return true
-    }
-
-    fun openReleasesPage(context: Context, url: String = RELEASES_PAGE_URL) {
+    fun openUrl(context: Context, url: String = RELEASES_PAGE_URL) {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(intent) }

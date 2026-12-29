@@ -11,7 +11,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,16 +24,11 @@ import com.sakhuwood.app.BuildConfig
 import com.sakhuwood.app.ui.theme.AppColors
 import com.sakhuwood.app.update.UpdateInfo
 import com.sakhuwood.app.update.UpdateState
-import java.util.Locale
-
-private fun fmtMb(bytes: Long): String =
-    String.format(Locale.US, "%.1f MB", bytes.toDouble() / (1024.0 * 1024.0))
 
 @Composable
 fun UpdateDialog(
     state: UpdateState,
-    onStartDownload: (UpdateInfo) -> Unit,
-    onInstall: () -> Unit,
+    onDownload: (UpdateInfo) -> Unit,
     onRetry: () -> Unit,
     onOpenReleases: (String?) -> Unit,
     onDismiss: () -> Unit,
@@ -81,7 +75,7 @@ fun UpdateDialog(
                             }
                         } else {
                             Text(
-                                text = "A new version of Sakhu Wood is ready to download and install. Your saved designs and data will be kept.",
+                                text = "A new version of Sakhu Wood is ready. Tap Download Update to open it in your browser — your saved designs and data will be kept.",
                                 fontSize = 12.5.sp,
                                 color = AppColors.Muted,
                             )
@@ -90,96 +84,15 @@ fun UpdateDialog(
                 },
                 confirmButton = {
                     Button(
-                        onClick = { onStartDownload(state.info) },
+                        onClick = { onDownload(state.info) },
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.Accent),
                     ) {
-                        Text("Update Now", fontWeight = FontWeight.Bold)
+                        Text("Download Update", fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = onDismiss) {
                         Text("Later", color = AppColors.Muted)
-                    }
-                },
-            )
-        }
-
-        is UpdateState.Downloading -> {
-            AlertDialog(
-                onDismissRequest = {},
-                containerColor = Color.White,
-                title = {
-                    Text(
-                        text = "Downloading v${state.info.versionName}…",
-                        fontWeight = FontWeight.Black,
-                        color = AppColors.WoodDark,
-                    )
-                },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (state.totalBytes > 0) {
-                            LinearProgressIndicator(
-                                progress = { state.progress / 100f },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = AppColors.Accent,
-                                trackColor = AppColors.Warm,
-                            )
-                            Text(
-                                text = "${state.progress}%  (${fmtMb(state.downloadedBytes)} / ${fmtMb(state.totalBytes)})",
-                                fontSize = 12.5.sp,
-                                color = AppColors.Muted,
-                            )
-                        } else {
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = AppColors.Accent,
-                                trackColor = AppColors.Warm,
-                            )
-                            Text(
-                                text = "${fmtMb(state.downloadedBytes)} downloaded…",
-                                fontSize = 12.5.sp,
-                                color = AppColors.Muted,
-                            )
-                        }
-                    }
-                },
-                confirmButton = {},
-            )
-        }
-
-        is UpdateState.ReadyToInstall -> {
-            AlertDialog(
-                onDismissRequest = onDismiss,
-                containerColor = Color.White,
-                title = {
-                    Text(
-                        text = "Ready to Install",
-                        fontWeight = FontWeight.Black,
-                        color = AppColors.WoodDark,
-                    )
-                },
-                text = {
-                    Text(
-                        text = if (state.needsInstallPermission) {
-                            "Allow \"Install unknown apps\" for Sakhu Wood in Settings, then return and tap Install."
-                        } else {
-                            "v${state.info.versionName} has finished downloading. Tap Install to update — your saved designs stay safe."
-                        },
-                        fontSize = 13.sp,
-                        color = AppColors.Ink,
-                    )
-                },
-                confirmButton = {
-                    Button(
-                        onClick = onInstall,
-                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.Accent),
-                    ) {
-                        Text(if (state.needsInstallPermission) "Open Settings" else "Install", fontWeight = FontWeight.Bold)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = onDismiss) {
-                        Text("Close", color = AppColors.Muted)
                     }
                 },
             )
@@ -205,9 +118,7 @@ fun UpdateDialog(
                 },
                 confirmButton = {
                     Button(
-                        onClick = {
-                            if (state.info != null) onStartDownload(state.info) else onRetry()
-                        },
+                        onClick = onRetry,
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.Accent),
                     ) {
                         Text("Retry", fontWeight = FontWeight.Bold)

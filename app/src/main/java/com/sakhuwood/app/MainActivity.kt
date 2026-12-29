@@ -43,7 +43,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,12 +51,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.sakhuwood.app.ui.components.UpdateDialog
 import com.sakhuwood.app.update.AppUpdater
-import com.sakhuwood.app.update.UpdateInfo
 import com.sakhuwood.app.update.UpdateState
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -105,13 +100,11 @@ private fun SakhuApp(vm: AppViewModel) {
     var showPalla by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val lifecycleOwner = LocalLifecycleOwner.current
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
-    var pendingPermissionRetry by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
 
     fun checkUpdates(manual: Boolean) {
-        if (updateState is UpdateState.Checking || updateState is UpdateState.Downloading) return
+        if (updateState is UpdateState.Checking) return
         if (manual) updateState = UpdateState.Checking
         scope.launch {
             val result = AppUpdater.checkForUpdate(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
@@ -137,42 +130,9 @@ private fun SakhuApp(vm: AppViewModel) {
         }
     }
 
-    fun startUpdateDownload(info: UpdateInfo) {
-        updateState = UpdateState.Downloading(info, 0, 0L, 0L)
-        showUpdateDialog = true
-        scope.launch {
-            try {
-                val file = AppUpdater.downloadApk(context, info) { pct, done, total ->
-                    updateState = UpdateState.Downloading(info, pct, done, total)
-                }
-                val launched = runCatching { AppUpdater.launchInstall(context, file) }.getOrDefault(false)
-                pendingPermissionRetry = !launched
-                updateState = UpdateState.ReadyToInstall(info, file, needsInstallPermission = !launched)
-            } catch (e: Exception) {
-                updateState = UpdateState.Error(e.message ?: "Download failed", info)
-            }
-        }
-    }
-
     // Silent update check on startup
     LaunchedEffect(Unit) {
         checkUpdates(manual = false)
-    }
-
-    // Auto-resume installer when returning from "Install unknown apps" settings
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && pendingPermissionRetry) {
-                val ready = updateState as? UpdateState.ReadyToInstall
-                if (ready != null && AppUpdater.canInstallPackages(context)) {
-                    pendingPermissionRetry = false
-                    updateState = ready.copy(needsInstallPermission = false)
-                    runCatching { AppUpdater.launchInstall(context, ready.apkFile) }
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(state.toastMessage) {
@@ -364,14 +324,13 @@ private fun SakhuApp(vm: AppViewModel) {
                     onToast = vm::showToast,
                     onOpenPalla = { showPalla = true },
                     onCheckUpdates = {
-                        val ready = updateState as? UpdateState.ReadyToInstall
-                        if (updateState is UpdateState.Available || ready != null) {
+                        if (updateState is UpdateState.Available) {
                             showUpdateDialog = true
                         } else {
                             checkUpdates(manual = true)
                         }
                     },
-                    hasUpdate = updateState is UpdateState.Available || updateState is UpdateState.ReadyToInstall,
+                    hasUpdate = updateState is UpdateState.Available,
                 )
 
                 AppScreen.DRAW -> DrawScreen(
@@ -422,15 +381,12 @@ private fun SakhuApp(vm: AppViewModel) {
     if (showUpdateDialog) {
         UpdateDialog(
             state = updateState,
-            onStartDownload = { startUpdateDownload(it) },
-            onInstall = {
-                val ready = updateState as? UpdateState.ReadyToInstall ?: return@UpdateDialog
-                val launched = runCatching { AppUpdater.launchInstall(context, ready.apkFile) }.getOrDefault(false)
-                pendingPermissionRetry = !launched
-                updateState = ready.copy(needsInstallPermission = !launched)
+            onDownload = { info ->
+                showUpdateDialog = false
+                AppUpdater.openUrl(context, info.apkUrl)
             },
             onRetry = { checkUpdates(manual = true) },
-            onOpenReleases = { url -> AppUpdater.openReleasesPage(context, url ?: AppUpdater.RELEASES_PAGE_URL) },
+            onOpenReleases = { url -> AppUpdater.openUrl(context, url ?: AppUpdater.RELEASES_PAGE_URL) },
             onDismiss = { showUpdateDialog = false },
         )
     }

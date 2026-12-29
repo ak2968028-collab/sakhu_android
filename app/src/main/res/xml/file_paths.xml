@@ -6,7 +6,4 @@
     <cache-path
         name="catalogue"
         path="catalogue/" />
-    <cache-path
-        name="updates"
-        path="updates/" />
 </paths>
