@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#2D1B0F</color>
+    <color name="ic_launcher_background">#FAF6F0</color>
     <string name="app_name">Sakhu Wood</string>
     <style name="Theme.SakhuWood" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">#FAF6F0</item>
